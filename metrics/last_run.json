@@ -14,13 +14,12 @@
     "total_est": 14332488
   },
   "counts": {
-    "done": 4,
-    "skipped_cloud": 1
+    "skipped_cached": 5
   },
   "exit_code": 0,
   "mode": "cli",
   "remaining": 0,
-  "run_id": "20261220T162059Z-479ea4",
+  "run_id": "20261220T162159Z-dbbea8",
   "search": {
     "collected": 5,
     "deferred": 0,
@@ -30,10 +29,10 @@
     "selected": 5
   },
   "stage_latency_s": {
-    "build": 10.1538,
-    "preflight": 1.7517,
-    "report": 0.0016,
-    "search": 0.4031
+    "build": 0.0008,
+    "preflight": 0.0014,
+    "report": 0.0018,
+    "search": 0.3387
   },
-  "ts_utc": "2026-12-20T16:20:59Z"
+  "ts_utc": "2026-12-20T16:21:59Z"
 }
