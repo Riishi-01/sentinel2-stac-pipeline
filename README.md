@@ -1,0 +1,148 @@
+# stacpipe — STAC ingestion pipeline (local build)
+
+QA-first, lineage-tracked ingestion of Sentinel-2 L2A chips from Earth Search STAC metadata:
+search → preflight QA gate → windowed band read → uint16 COG + STAC item → ledger → metrics → static catalog.
+
+- **QA first:** only the SCL band is read to decide cloud usability; spectral bands are read only after the gate passes.
+- **Windowed, not full-scene:** byte-range reads fetch only the AOI window; full-scene download size comes from `HEAD content-length`.
+- **Idempotent:** a lineage hash (`source item + AOI + params + pipeline version`) keys a ledger written last; reruns skip cached work after a metadata-only search.
+
+> Status: local core is implemented and tested (CLI + local filesystem backend).
+> AWS deployment (S3 backend, Lambda handler, deploy script) and the Airflow DAG are next; see "Not built yet".
+
+## Architecture
+
+```
+Earth Search STAC API (sentinel-2-l2a, no auth)
+        │  POST /search  (CQL2-json + fields extension, next-token pagination)
+        ▼
+┌──────────────────────── stacpipe ────────────────────────┐
+│ search     → item stubs (properties + plain band assets)  │
+│ preflight  → input contract, grid, SCL gate, cache lookup │  read-only
+│ build      → band window reads → temp COG → OC contract → │
+│              COG → STAC item → ledger (last)              │
+│ report     → catalog.json + collection.json + summary    │
+└───────────────────────────────────────────────────────────┘
+        ▲ CLI (argparse)                         local filesystem root
+```
+
+| Module | Responsibility |
+|---|---|
+| `config.py` | `RunConfig`: AoI bbox/GeoJSON, dates, bands, threshold, invalid classes, cap, prefix, flags |
+| `search.py` | CQL2-json query, pagination, ID + acquisition dedupe, HEAD sizes |
+| `grid.py` | AOI → item CRS bounds, outward snapping, clipping, chip footprint, band-grid nesting |
+| `qa.py` | SCL overview choice (40 m, closest to 60 m; ties → finer), valid fraction, byte estimate |
+| `contract.py` | IC-1…IC-9 input rules and OC-1…OC-9 output rules → reason codes |
+| `io_cog.py` | native-resolution band window reads, COG write, checksum/size |
+| `item.py` | output STAC item with pinned extension schemas and relative links |
+| `state.py` | canonical JSON, AOI/params/lineage hashes, ledger get/put, output self-heal |
+| `metrics.py` | `runs.csv` rows, `summary.json` |
+| `catalog.py` | deterministic `catalog.json` + `collection.json` rewrite |
+| `pipeline.py` | stage functions, `run()`, statuses and exit computation |
+| `cli.py` | `search`, `preflight`, `build`, `run`, `report`; JSON on stdout |
+
+## Stack
+
+Python 3.12 managed by `uv`; `rasterio` 1.5.2, `numpy` 2.5.5, `httpx` 0.29.0, `pydantic` 2.14.4, `stac-pydantic` 3.7.2, `pytest` 9.2.0 (optional `cloud` extra: `boto3` 1.45.5).
+No GDAL CLI, xarray, pystac-client, or database. Storage sits behind `exists/get/put/list/delete` so an S3 backend can slot in later.
+
+## Run it
+
+```bash
+uv sync
+uv run pytest                      # 97 offline tests
+uv run pytest -m integration       # live Earth Search + sentinel-cogs (opt-in)
+
+# full pipeline on the prototype config
+uv run stacpipe run --config config/demo.json
+
+# a short window (much faster than a full year)
+uv run stacpipe run --config config/demo.json \
+  --start 2024-12-27 --end 2024-12-29 --output-prefix out_live
+
+# stage by stage
+uv run stacpipe search    --config config/demo.json --start 2024-12-27 --end 2024-12-29 --out out/items.json
+uv run stacpipe preflight --config config/demo.json --items out/items.json --out out/preflight.json
+uv run stacpipe build     --config config/demo.json --preflight out/preflight.json
+uv run stacpipe report    --config config/demo.json
+
+# dry run: search + preflight, writes nothing
+uv run stacpipe run --config config/demo.json --dry-run
+```
+
+Overrides: `--aoi "minx,miny,maxx,maxy"`, `--start`, `--end`, `--bands red,green`, `--force`, `--dry-run`, `--output-prefix`.
+Exit codes: `0` run completed, `1` invalid config/usage, `2` retryable failure remains. Every command prints one JSON object to stdout; logs go to stderr.
+
+`config/demo.json` uses a prototype AOI in Warangal district, Telangana (`[79.36, 17.96, 79.44, 18.04]`, 855 × 893 px at 10 m in EPSG:32644) and 2024 dates. The final demo AOI is a config edit.
+
+## Output layout (`output_prefix`)
+
+```
+catalog.json
+collections/sentinel-2-l2a-chips/collection.json
+ard/{output_item_id}.tif        multi-band uint16 COG, DEFLATE + predictor 2, tiled 512 (256 if chip < 512)
+stac/{output_item_id}.json      STAC 1.0.0 item, extensions: projection, raster, file, processing (v1.1.0)
+_state/{lineage_hash}.json      ledger record, written last
+metrics/runs.csv                one row per item per run
+metrics/summary.json            aggregate over runs.csv
+metrics/last_run.json           search stats, stage timings, this run's counts
+```
+
+`output_item_id = {source_item_id}-{aoi_hash[:8]}-{params_hash[:6]}`.
+Links are relative and resolved by the tests: collection → items `../../stac/{id}.json`, item → collection `../collections/sentinel-2-l2a-chips/collection.json`, item → asset `../ard/{id}.tif`.
+
+## Before / After (prototype run, 2026-12-20)
+
+Source: `out_live/metrics/summary.json` — Warangal AOI, 2024-12-27 → 2024-12-29, bands `red, green, blue, nir` (10 m), 2 items (tiles 44QLE and 44QLF), both processed.
+
+| Metric | Value |
+|---|---|
+| Items processed / skipped cached (rerun) | 2 / 2 |
+| Estimated bytes read (`scl_preflight` + spectral window, uncompressed) | 9,751,980 B (≈ 9.8 MB) |
+| Full-scene raster bytes for the same bands (uncompressed) | 1,928,966,400 B (≈ 1.93 GB) |
+| Full-scene download size (4 compressed band COGs, `HEAD`) | 1,776,998,809 B (≈ 1.78 GB) |
+| `saved_ratio` (estimate, same units) | 0.9949 |
+| Median item latency, first run (s, build) | 9.45 |
+| Cached rerun: preflight / build time | 0.003 s / 0.002 s (search only) |
+
+These are **estimates**: byte reads are `rows × cols × dtype size` of the SCL overview window and the spectral chip window. They exclude HTTP, TIFF headers, STAC JSON and retries, and they are uncompressed, while `full_download_bytes` is the compressed file size. `saved_ratio = 1 − (scl_est + spectral_est) / scene_uncompressed_bytes`, so both sides are uncompressed pixel bytes. Cached rows are excluded from byte and latency aggregates.
+
+## Tests
+
+`uv run pytest`: 97 offline tests, no network. `uv run pytest -m integration`: 2 live tests (pagination/ordering, full run + cached rerun).
+
+| ID | Test |
+|---|---|
+| T1 | Cloudy AOI skips before any band read (`read_bands` is replaced by a raising spy) |
+| T2 | Identical rerun is fully cached and performs no asset read or HEAD probe |
+| T3 | Output is uint16 integer only; SCL never enters the output |
+| T4 | Missing scale/offset → `rejected_contract:no_scale_offset`, no COG/item/ledger, metrics row still written |
+| T5 | Decode(output COG) equals decode(source window), RMSE 0 |
+| T6 | Same AOI on two shifted 10 m grids gives equal shape, 10 m pixels, AOI fully covered |
+| T7 | Failure before ledger write leaves outputs but no ledger; rerun reprocesses and overwrites |
+| T8 | Catalog → collection → item → asset links resolve; collection validates with stac-pydantic |
+
+Also covered: config validation, storage, hashing, pagination, acquisition dedupe, overview tie-break, class-configurable fraction, gate boundary (`>=`), self-heal on missing outputs, force rebuild, dry run, CLI exit codes.
+
+## Contracts and statuses
+
+- **Input:** collection/version, EPSG, processing baseline, required assets, scale/offset, uint16 dtype, one 10 m GSD group.
+- **Output:** stac-pydantic core validation, pinned extension schema URLs, geometry/bbox, `proj:shape [h, w]`, transform, raster bands, file size + `1220`+sha256 multihash, link shapes, `processing:software.stacpipe` = pipeline version.
+- **Statuses:** `done`, `skipped_cached`, `skipped_cloud`, `skipped_no_overlap`, `rejected_contract:{code}`, `failed_retryable`. Only `done` and `skipped_cloud` are cached in the ledger.
+- **Force:** bypasses the cache and deletes the old ledger entry before recomputing, so a crash cannot leave a stale "done".
+
+## Provenance and limitations
+
+- Source: Earth Search v1 (`earth-search.aws.element84.com/v1`), Sentinel-2 L2A COGs on AWS Open Data (`sentinel-cogs`, us-west-2). No auth.
+- Earth Search publishes no `file:size`/`file:checksum`, so full-download bytes come from `HEAD content-length`. Scale/offset are copied per item from `raster:bands` (e.g. baseline 05.x: scale 0.0001, offset −0.1).
+- Same acquisition at two processing baselines: the highest baseline is kept per (MGRS tile, datetime); superseded IDs are listed in the search result.
+- AOI is an envelope (bbox), not a polygon mask. Outputs stay in the source UTM grid. Single collection, no reprojection.
+- SCL invalid classes default to `{0,1,2,3,8,9,10}` (dark features included; snow kept valid) and are configurable. The 40 m SCL overview can blur cloud edges slightly.
+- The `processing:version` property from the early design is not part of the STAC processing extension; the pipeline version lives in `processing:software.stacpipe` and is checked by OC-9.
+- `aoi_too_large` is a config error (exit 1), pre-checked with latitude-corrected degrees; the per-item cap check stays as a safety net.
+
+## Not built yet
+
+- **Cloud:** `S3Backend`, `lambda/handler.py`, aarch64 packaging, `deploy/deploy.py`, Function URL.
+- **Airflow:** `docker/Dockerfile`, `docker-compose.yml`, `dags/stac_pipeline_dag.py`.
+- Final Telangana demo AOI and a full-year run for the README table (prototype window shown above).
