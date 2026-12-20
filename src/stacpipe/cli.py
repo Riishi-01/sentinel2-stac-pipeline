@@ -38,7 +38,7 @@ def _build_parser() -> argparse.ArgumentParser:
         sub.add_argument("--start", help="ISO date/datetime")
         sub.add_argument("--end", help="ISO date/datetime")
         sub.add_argument("--bands", help="comma-separated band list, e.g. red,green,blue,nir")
-        sub.add_argument("--output-prefix", help="local output directory (s3:// in cloud deployment)")
+        sub.add_argument("--output-prefix", help="local output directory")
         sub.add_argument("--force", action="store_true", help="ignore cached ledger entries")
         sub.add_argument("--dry-run", action="store_true", help="search + preflight only, no writes")
 

@@ -122,7 +122,7 @@ runs). Warangal South, 2024-06-21 → 2024-08-06, `valid_fraction_min` 0.70:
 
 - **Band read parallelism.** Build is dominated by four sequential remote band reads (~2 s each).
   A small `ThreadPoolExecutor` over bands would cut item latency; keep it opt-in and test GDAL
-  thread-safety before relying on it. Sequential is simpler and well inside the Lambda 600 s limit
+  thread-safety before relying on it. Sequential is simpler and keeps per-run latency predictable
   for these chip sizes.
 - **One SCL open per item.** Preflight opens the SCL COG twice (base for overview discovery, then
   the overview level), and the mask reads the native SCL window in a third open for done items →

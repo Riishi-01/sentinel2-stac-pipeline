@@ -20,7 +20,7 @@ def pipeline_version() -> str:
 
 @lru_cache(maxsize=1)
 def git_sha() -> str | None:
-    """Short git SHA if available; injected via STACPIPE_GIT_SHA inside Lambda or images."""
+    """Short git SHA if available; injected via STACPIPE_GIT_SHA inside containers or CI."""
     from_env = os.environ.get("STACPIPE_GIT_SHA")
     if from_env:
         return from_env.strip()

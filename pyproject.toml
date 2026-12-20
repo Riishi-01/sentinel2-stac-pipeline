@@ -11,9 +11,6 @@ dependencies = [
     "stac-pydantic==3.7.2",
 ]
 
-[project.optional-dependencies]
-cloud = ["boto3==1.45.5"]
-
 [dependency-groups]
 dev = ["pytest==9.2.0"]
 

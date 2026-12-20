@@ -9,10 +9,16 @@ __pycache__/
 *.egg-info/
 build/
 dist/
+.coverage
+coverage.xml
+htmlcov/
+.ruff_cache/
+.mypy_cache/
 
 # local run outputs
 out/
 out_*/
+/site/
 *.err
 
 # Airflow local stack runtime
@@ -26,5 +32,7 @@ config/airflow.cfg
 .env
 .env.*
 
-# OS / editors
+# editors / OS
 .DS_Store
+.idea/
+.vscode/

@@ -49,8 +49,8 @@ def _load_config(conf: dict):
 def _storage(cfg):
     from stacpipe.storage import LocalBackend
 
-    if cfg.output_prefix.startswith("s3://"):
-        raise AirflowException("S3 output is not enabled in the local Airflow stack")
+    if "://" in cfg.output_prefix:
+        raise AirflowException("output_prefix must be a local directory for the Airflow stack")
     path = Path(cfg.output_prefix)
     if not path.is_absolute():
         path = OUTPUT_ROOT / path

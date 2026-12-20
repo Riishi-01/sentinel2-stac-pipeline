@@ -1,5 +1,6 @@
 .git
 .gitignore
+.github
 plan
 .venv
 dist
@@ -10,9 +11,7 @@ logs
 plugins
 docs
 tests
-deploy
 dags
-lambda
 config
 __pycache__
 *.pyc
