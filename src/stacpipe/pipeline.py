@@ -464,14 +464,40 @@ def _count_statuses(records: list[dict]) -> dict:
     return dict(sorted(counts.items()))
 
 
+def _select_batch(cfg: RunConfig, items: list[dict], storage: Storage, max_items: int | None) -> tuple[list[dict], int]:
+    """Keep cached items (free, for reporting) plus at most max_items pending items; count the deferred."""
+    if max_items is None:
+        return list(items), 0
+    selected: list[dict] = []
+    deferred = 0
+    budget = max_items
+    for stub in items:
+        _, cached = _lookup_cache(cfg, stub, storage)
+        if cached is not None:
+            selected.append(stub)
+        elif budget > 0:
+            selected.append(stub)
+            budget -= 1
+        else:
+            deferred += 1
+    return selected, deferred
+
+
 def run(
     cfg: RunConfig,
     storage: Storage,
     *,
     mode: str = "cli",
     client: httpx.Client | None = None,
+    max_items: int | None = None,
 ) -> dict:
-    """Search -> preflight -> build -> report. dry_run stops after preflight without writing."""
+    """Search -> preflight -> build -> report. dry_run stops after preflight without writing.
+
+    max_items bounds the pending items processed in one invocation; cached items do not consume
+    the budget, so repeating the call resumes through the ledger without any cursor state.
+    """
+    if max_items is not None and max_items < 1:
+        raise ValueError("max_items must be >= 1")
     run_id = new_run_id()
     ts = utc_now()
     timings: dict[str, float] = {}
@@ -479,14 +505,17 @@ def run(
     started = time.perf_counter()
     found = stage_search(cfg, client=client)
     timings["search"] = round(time.perf_counter() - started, 4)
+    items, deferred = _select_batch(cfg, found["items"], storage, max_items)
     search_summary = {key: found[key] for key in ("matched", "collected", "pages", "dropped_baseline_ids")}
+    search_summary.update(selected=len(items), deferred=deferred)
 
     started = time.perf_counter()
-    records = stage_preflight(cfg, found["items"], storage)
+    records = stage_preflight(cfg, items, storage)
     timings["preflight"] = round(time.perf_counter() - started, 4)
 
     if cfg.dry_run:
-        exit_code = 2 if any(record["status"] == "failed_retryable" for record in records) else 0
+        failed = sum(1 for record in records if record["status"] == "failed_retryable")
+        exit_code = 2 if failed else 0
         return {
             "command": "run",
             "mode": mode,
@@ -495,6 +524,7 @@ def run(
             "dry_run": True,
             "search": search_summary,
             "counts": _count_statuses(records),
+            "remaining": deferred + failed,
             "stage_latency_s": timings,
             "exit_code": exit_code,
         }
@@ -508,7 +538,9 @@ def run(
     report = stage_report(storage)
     timings["report"] = round(time.perf_counter() - started, 4)
 
-    exit_code = 2 if any(row["status"] == "failed_retryable" for row in built["rows"]) else 0
+    failed = sum(1 for row in built["rows"] if row["status"] == "failed_retryable")
+    exit_code = 2 if failed else 0
+    remaining = deferred + failed
     run_counts = _count_statuses(built["rows"])
     last_run = {
         "run_id": run_id,
@@ -516,6 +548,7 @@ def run(
         "ts_utc": ts,
         "search": search_summary,
         "counts": run_counts,
+        "remaining": remaining,
         "bytes": report["summary"]["bytes"],
         "stage_latency_s": timings,
         "exit_code": exit_code,
@@ -529,6 +562,7 @@ def run(
         "run_id": run_id,
         "search": search_summary,
         "counts": run_counts,
+        "remaining": remaining,
         "bytes": report["summary"]["bytes"],
         "catalog": report["catalog"],
         "collection": report["collection"],

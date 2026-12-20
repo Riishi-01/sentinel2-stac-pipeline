@@ -43,6 +43,7 @@ Total stack peak during a forced single-item rebuild: **≈ 1.08 GiB**.
 | 7 | Trigger direct RunConfig conf with `force=true` | success in **15.1 s**; 1 item `done`, note `forced` |
 | 8 | Measure memory, reduce parallelism 32 → 2, rerun force | scheduler container 939 MiB → 349 MiB idle, 532 MiB peak; run success |
 | 9 | Add task retries (`retries=2`, 30 s delay), rerun cached | success; 5/5 `skipped_cached` |
+| 10 | Failure path: trigger with a missing config path | task `t_search` retried 3× then `failed`; downstream `upstream_failed`; no run directory or metrics row written |
 
 Task durations from the API:
 
@@ -72,7 +73,9 @@ metrics) and `airflow_runs/<run_id>/{items,preflight,build,report}.json` (task h
    `AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS=airflow:airflow`.
 4. **Applied — task retries.** `default_args={"retries": 2, "retry_delay": 30s}` at the DAG level.
    Per-item network retries already live in `stacpipe.retry`; Airflow retries cover task-level
-   crashes, and the ledger makes a retried build safe (completed items are cached).
+   crashes, and the ledger makes a retried build safe (completed items are cached). Verified with a
+   missing config path: `t_search` ran 3 attempts (try_number 3) before failing; downstream tasks
+   became `upstream_failed` and nothing was written to `airflow_out/` or `airflow_runs/`.
 5. **Applied — dependency alignment.** `httpx` pinned to `0.28.1` to match the Airflow 3.4.1
    constraints; all other stacpipe pins already matched the Airflow constraints.
 

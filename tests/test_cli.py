@@ -41,10 +41,10 @@ def test_missing_config_and_unknown_command_exit_1(capsys):
     capsys.readouterr()
 
 
-def test_s3_prefix_rejected_in_local_build(config_file, capsys):
-    code = cli.main(["report", "--config", str(config_file), "--output-prefix", "s3://bucket/prefix"])
+def test_invalid_s3_prefix_is_a_usage_error(config_file, capsys):
+    code = cli.main(["report", "--config", str(config_file), "--output-prefix", "s3://"])
     assert code == 1
-    assert "cloud deployment" in json.loads(capsys.readouterr().out)["error"]
+    assert "bucket" in json.loads(capsys.readouterr().out)["error"]
 
 
 def test_run_cli_end_to_end_and_cached_rerun(config_file, make_stub, tmp_path, monkeypatch, capsys):

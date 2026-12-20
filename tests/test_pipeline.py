@@ -175,6 +175,41 @@ def test_dry_run_writes_nothing(cfg, make_stub, storage, monkeypatch):
     assert storage.list() == []
 
 
+def test_max_items_processes_pending_and_resumes_through_the_ledger(cfg, make_stub, storage, monkeypatch):
+    first_stub = make_stub()
+    second_stub = make_stub()
+    second_stub["id"] = "TEST_44QLE_20240122_0_L2A"
+    second_stub["datetime"] = "2024-01-22T05:20:00Z"
+    whole = {
+        "matched": 2,
+        "collected": 2,
+        "pages": 1,
+        "dropped_baseline_ids": [],
+        "items": [first_stub, second_stub],
+    }
+    monkeypatch.setattr(pipeline, "stage_search", lambda config, client=None: whole)
+
+    first = pipeline.run(cfg, storage, max_items=1)
+    assert first["counts"] == {"done": 1}
+    assert first["remaining"] == 1
+    assert first["search"]["selected"] == 1 and first["search"]["deferred"] == 1
+
+    second = pipeline.run(cfg, storage, max_items=1)
+    assert second["counts"] == {"done": 1, "skipped_cached": 1}  # cached item is free; next pending is built
+    assert second["remaining"] == 0
+
+    third = pipeline.run(cfg, storage, max_items=1)
+    assert third["counts"] == {"skipped_cached": 2}
+    assert third["remaining"] == 0
+    rows = pipeline.metrics.read_rows(storage)
+    assert [row["status"] for row in rows if row["run_id"] == second["run_id"]] == ["skipped_cached", "done"]
+
+
+def test_max_items_must_be_positive(cfg, storage):
+    with pytest.raises(ValueError):
+        pipeline.run(cfg, storage, max_items=0)
+
+
 def test_full_run_writes_outputs_metrics_and_catalog(cfg, make_stub, storage, monkeypatch):
     monkeypatch.setattr(pipeline, "stage_search", lambda config, client=None: fake_search(make_stub()))
     result = pipeline.run(cfg, storage)

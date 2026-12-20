@@ -14,7 +14,7 @@ from stacpipe import metrics, pipeline
 from stacpipe.config import RunConfig
 from stacpipe.search import SearchError
 from stacpipe.state import utc_now
-from stacpipe.storage import LocalBackend
+from stacpipe.storage import make_storage
 
 LOG = logging.getLogger("stacpipe")
 
@@ -106,10 +106,11 @@ def _load_config(args) -> RunConfig:
         raise UsageError(f"cannot load config: {exc}") from exc
 
 
-def _make_storage(cfg: RunConfig) -> LocalBackend:
-    if cfg.output_prefix.startswith("s3://"):
-        raise UsageError("s3:// output prefixes need the cloud deployment (not part of the local build)")
-    return LocalBackend(cfg.output_prefix)
+def _make_storage(cfg: RunConfig):
+    try:
+        return make_storage(cfg.output_prefix)
+    except ValueError as exc:
+        raise UsageError(str(exc)) from exc
 
 
 def _read_json(path: str):

@@ -7,9 +7,8 @@ search → preflight QA gate → windowed band read → uint16 COG + STAC item �
 - **Windowed, not full-scene:** byte-range reads fetch only the AOI window; full-scene download size comes from `HEAD content-length`.
 - **Idempotent:** a lineage hash (`source item + AOI + params + pipeline version`) keys a ledger written last; reruns skip cached work after a metadata-only search.
 
-> Status: local core is implemented and tested (CLI + local filesystem backend) and orchestrated by a
-> lightweight Airflow 3 Docker stack. AWS deployment (S3 backend, Lambda handler, deploy script) is next;
-> see "Not built yet".
+> Status: local core, the lightweight Airflow 3 Docker stack, and the AWS Lambda/S3 pieces are built and
+> tested locally. Nothing has been deployed to AWS yet; see "AWS Lambda (built, not deployed)".
 
 ## Architecture
 
@@ -51,7 +50,7 @@ No GDAL CLI, xarray, pystac-client, or database. Storage sits behind `exists/get
 
 ```bash
 uv sync
-uv run pytest                      # 98 offline tests
+uv run pytest                      # 110 offline tests
 uv run pytest -m integration       # live Earth Search + sentinel-cogs (opt-in)
 
 # full pipeline on the prototype config
@@ -139,7 +138,7 @@ These are **estimates**: byte reads are `rows × cols × dtype size` of the SCL 
 
 ## Tests
 
-`uv run pytest`: 98 offline tests, no network. `uv run pytest -m integration`: 2 live tests (pagination/ordering, full run + cached rerun).
+`uv run pytest`: 110 offline tests, no network. `uv run pytest -m integration`: 2 live tests (pagination/ordering, full run + cached rerun).
 
 | ID | Test |
 |---|---|
@@ -171,7 +170,28 @@ Also covered: config validation, storage, hashing, pagination, acquisition dedup
 - The `processing:version` property from the early design is not part of the STAC processing extension; the pipeline version lives in `processing:software.stacpipe` and is checked by OC-9.
 - `aoi_too_large` is a config error (exit 1), pre-checked with latitude-corrected degrees; the per-item cap check stays as a safety net.
 
-## Not built yet
+## AWS Lambda (built, not deployed)
 
-- **Cloud:** `S3Backend`, `lambda/handler.py`, aarch64 packaging, `deploy/deploy.py`, Function URL.
+No AWS account or credentials were used; this phase is verified offline. Details and evidence:
+[`docs/aws-phase.md`](docs/aws-phase.md).
+
+- `S3Backend` in `storage.py`: same interface as the local backend, bucket + prefix aware, used via
+  `make_storage("s3://bucket/prefix")` by CLI, pipeline, and Lambda (`cloud` extra installs boto3).
+- `lambda/handler.py`: event is a RunConfig plus optional `max_items` (default 10); returns the JSON
+  summary including `remaining`. Cached items do not consume the batch budget, so repeating the
+  invocation resumes through the ledger — no cursor or queue.
+- `deploy/package.py`: cross-builds the arm64 zip with `uv` (`manylinux_2_28_aarch64`, Python 3.12).
+  Measured: **71.59 MB zip, 202.04 MB unzipped** (limit 250 MB), so direct upload would exceed the
+  50 MB cap and `deploy.py` uploads the zip through S3 first.
+- `deploy/deploy.py`: idempotent private-bucket + IAM role + arm64 Lambda (1024 MB, 600 s, reserved
+  concurrency 1) + public Function URL. Written and syntax-checked, not run against AWS.
+
+```bash
+uv run python deploy/package.py
+uv run --extra cloud python deploy/deploy.py --bucket <globally-unique-bucket> --prefix ard
+```
+
+## Not done yet
+
+- Live AWS deployment and invoke (needs an AWS account and bucket name).
 - Final Telangana demo AOI and a full-year run for the README table (prototype and Airflow demo windows shown above).
