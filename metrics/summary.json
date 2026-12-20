@@ -10,18 +10,18 @@
   },
   "counts": {
     "done": 4,
-    "skipped_cached": 5,
+    "skipped_cached": 10,
     "skipped_cloud": 1
   },
-  "generated_utc": "2026-12-20T16:22:00Z",
+  "generated_utc": "2026-12-20T16:56:27Z",
   "median_latency_s": 2.676811,
   "pipeline_version": "0.1.0",
-  "rows": 10,
-  "runs": 2,
-  "skip_percent": 60.0,
+  "rows": 15,
+  "runs": 3,
+  "skip_percent": 73.333,
   "statuses": {
     "done": 4,
-    "skipped_cached": 5,
+    "skipped_cached": 10,
     "skipped_cloud": 1
   }
 }

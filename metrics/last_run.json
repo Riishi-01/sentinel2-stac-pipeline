@@ -1,7 +1,7 @@
 {
   "build_info": {
     "git_dirty": false,
-    "git_sha": "a4e0fe4",
+    "git_sha": "90814f5",
     "pipeline_version": "0.1.0"
   },
   "bytes": {
@@ -19,7 +19,7 @@
   "exit_code": 0,
   "mode": "cli",
   "remaining": 0,
-  "run_id": "20261220T162159Z-dbbea8",
+  "run_id": "20261220T165627Z-ddce99",
   "search": {
     "collected": 5,
     "deferred": 0,
@@ -29,10 +29,10 @@
     "selected": 5
   },
   "stage_latency_s": {
-    "build": 0.0008,
-    "preflight": 0.0014,
-    "report": 0.0018,
-    "search": 0.3387
+    "build": 0.0014,
+    "preflight": 0.0023,
+    "report": 0.003,
+    "search": 0.3913
   },
-  "ts_utc": "2026-12-20T16:21:59Z"
+  "ts_utc": "2026-12-20T16:56:27Z"
 }
