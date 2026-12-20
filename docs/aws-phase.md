@@ -40,6 +40,12 @@ been run against AWS.
 Not verified: live AWS deploy/invoke, S3 network behavior, Function URL, reserved concurrency, IAM
 policy acceptance. Those need an AWS account and bucket name.
 
+## Demo configuration for the first live invocation
+
+Use `config/airflow_demo.json` (Warangal South, single tile 44QLE, 5 candidates, 2024-12-18 →
+2025-01-07). Local and Airflow runs of it are recorded in the README Before/After table:
+4 `done` + 1 `skipped_cloud`, ≈14 MB estimated read vs 4.49 GB full-scene baseline, ≈41.6 s Airflow run.
+
 ## Planned invocation flow
 
 ```bash

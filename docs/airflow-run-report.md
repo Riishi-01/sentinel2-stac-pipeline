@@ -57,6 +57,30 @@ Per-item build latency on the first run: 7.6–10.3 s (cold start 15.0 s); the c
 `metrics/runs.csv` rows use `mode=airflow`; files are under `airflow_out/` (outputs, catalog, ledger,
 metrics) and `airflow_runs/<run_id>/{items,preflight,build,report}.json` (task handoff files).
 
+## Final clean demo run (README table source)
+
+Triggered after all optimizations, with the demo config and a dedicated output prefix so the summary
+contains only this run:
+
+```json
+{"config": "/opt/airflow/config/airflow_demo.json",
+ "overrides": {"output_prefix": "out/run-demo"},
+ "run_id": "airflow-demo-final"}
+```
+
+- Result: DAG run success in **41.6 s**; tasks: `t_search` 1.22 s, `t_preflight` 5.36 s,
+  `t_build` 31.48 s, `t_report` 0.21 s.
+- Counts: `done: 4, skipped_cloud: 1` (2025-01-02 valid fraction 0.0577, zero spectral bytes).
+- Summary (`airflow_out/run-demo/metrics/summary.json`): 5 rows, 1 run, skip 20%,
+  `total_est = 13,899,720 B`, `scene_uncompressed_bytes = 4,822,416,000 B`,
+  `full_download_bytes = 4,487,397,167 B`, `saved_ratio = 0.997118`, median latency 7.98 s.
+- All 4 output items re-validated on the host: stac-pydantic, resolving relative links, matching
+  file size and sha256 checksum, COG count 4 / uint16 / nodata 0 / shape equals `proj:shape`; all on
+  tile 44QLE; 9.5 MB of COGs.
+- Matching clean CLI run into `out_demo_cli/` (same config): first run search 0.45 s, preflight 5.44 s,
+  build 33.69 s, report 0.003 s, counts 4 done + 1 cloud; cached rerun search 0.40 s, preflight 0.006 s,
+  build 0.003 s, report 0.005 s with 5/5 `skipped_cached`.
+
 ## Findings and changes made
 
 1. **Applied — LocalExecutor parallelism.** Airflow's default `[core] parallelism=32` left many

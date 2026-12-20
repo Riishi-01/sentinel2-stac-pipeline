@@ -110,31 +110,35 @@ docker compose ps             # wait for healthy
 ```
 
 `dag_run.conf` can be a RunConfig object directly, or
-`{"config": "/opt/airflow/config/airflow_demo.json", "overrides": {"force": true}, "run_id": "demo-1"}`;
+`{"config": "/opt/airflow/config/airflow_demo.json", "overrides": {"force": true, "output_prefix": "out/run-demo"}, "run_id": "demo-1"}`;
 with no conf the DAG uses `config/airflow_demo.json` (Warangal South, single tile 44QLE, 5 items,
-4 done + 1 cloudy skipped, ≈14 MB fetched). Outputs land in `airflow_out/` (mounted at `/opt/airflow/out`);
+4 done + 1 cloudy skipped, ≈14 MB fetched). Outputs land in `airflow_out/` (mounted at `/opt/airflow/out`;
+a nested prefix such as `out/run-demo` keeps one run's catalog/metrics separate);
 stage logs go to `logs/` and `docker compose logs airflow-scheduler`.
 
-Measured on a 2 CPU / 4 GiB Colima VM: full run 50.5 s (build dominates at 38.4 s), identical cached
-rerun 5.1 s with zero asset reads, whole-stack peak ≈ 1.08 GiB. The test log, task timings, memory
+Measured on a 2 CPU / 4 GiB Colima VM: clean demo run 41.6 s (build 31.5 s, 76% of the run), identical
+cached rerun 5.1 s with zero asset reads, whole-stack peak ≈ 1.08 GiB. The test log, task timings, memory
 numbers, and the optimization notes (LocalExecutor parallelism 32 → 2, search early-stop, task retries)
 are in [`docs/airflow-run-report.md`](docs/airflow-run-report.md).
 
-## Before / After (prototype run, 2026-12-20)
+## Before / After (Warangal South demo, 2026-12-20)
 
-Source: `out_live/metrics/summary.json` — Warangal AOI, 2024-12-27 → 2024-12-29, bands `red, green, blue, nir` (10 m), 2 items (tiles 44QLE and 44QLF), both processed.
+Source: `config/airflow_demo.json` — Warangal South, Telangana `[79.54, 17.80, 79.60, 17.86]`, 2024-12-18 → 2025-01-07, bands `red, green, blue, nir` (10 m). All 5 candidate items are on **one MGRS tile (44QLE)**; chip 670 × 642 px. Clean Airflow run artifacts: `airflow_out/run-demo/`; clean CLI run: `out_demo_cli/` (both gitignored, regenerable).
 
-| Metric | Value |
-|---|---|
-| Items processed / skipped cached (rerun) | 2 / 2 |
-| Estimated bytes read (`scl_preflight` + spectral window, uncompressed) | 9,751,980 B (≈ 9.8 MB) |
-| Full-scene raster bytes for the same bands (uncompressed) | 1,928,966,400 B (≈ 1.93 GB) |
-| Full-scene download size (4 compressed band COGs, `HEAD`) | 1,776,998,809 B (≈ 1.78 GB) |
-| `saved_ratio` (estimate, same units) | 0.9949 |
-| Median item latency, first run (s, build) | 9.45 |
-| Cached rerun: preflight / build time | 0.003 s / 0.002 s (search only) |
+| Metric | First run | Identical rerun |
+|---|---|---|
+| Items | 5 candidates (4 `done`, 1 `skipped_cloud`) | 5 `skipped_cached` |
+| Cloudy item (2025-01-02, valid fraction 0.058) | 27 KB SCL overview read, **0 spectral bytes** | cached, no read |
+| Estimated bytes read (SCL overview + spectral window, uncompressed) | 13,899,720 B (≈ 13.9 MB) | 0 |
+| Full-scene raster bytes, same bands (5 scenes, uncompressed) | 4,822,416,000 B (≈ 4.82 GB) | — |
+| Full-scene download size (5 scenes × 4 band COGs, `HEAD`, compressed) | 4,487,397,167 B (≈ 4.49 GB, ≈ 0.90 GB/scene) | — |
+| `saved_ratio` (estimate, same units) | 0.997118 | — |
+| CLI stage times: search / preflight / build / report | 0.45 / 5.44 / 33.69 / 0.003 s | 0.40 / 0.006 / 0.003 / 0.005 s |
+| Airflow DAG run (same config, `out/run-demo` prefix) | 41.6 s (tasks 1.22 / 5.36 / 31.48 / 0.21 s) | 5.1 s cached rerun (earlier run) |
+| Median per-item latency | 9.26 s CLI / 7.98 s Airflow | ≈ 0.002 s |
+| COG output on disk | 9.5 MB (4 COGs) | unchanged |
 
-These are **estimates**: byte reads are `rows × cols × dtype size` of the SCL overview window and the spectral chip window. They exclude HTTP, TIFF headers, STAC JSON and retries, and they are uncompressed, while `full_download_bytes` is the compressed file size. `saved_ratio = 1 − (scl_est + spectral_est) / scene_uncompressed_bytes`, so both sides are uncompressed pixel bytes. Cached rows are excluded from byte and latency aggregates.
+These are **estimates**: byte reads are `rows × cols × dtype size` of the SCL overview window and the spectral chip window. They exclude HTTP, TIFF headers, STAC JSON and retries, and they are uncompressed, while `full_download_bytes` is the compressed file size. `saved_ratio = 1 − (scl_est + spectral_est) / scene_uncompressed_bytes`, so both sides are uncompressed pixel bytes. Cached rows are excluded from byte and latency aggregates. Restricting the date range to one day puts even the naive full-scene baseline below 1 GB.
 
 ## Tests
 
