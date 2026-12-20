@@ -84,6 +84,7 @@ jobs:
             )
           fi
           touch "$SITE/.nojekyll"
+          cp web/index.html "$SITE/index.html"
 
       - name: Run pipeline
         run: |

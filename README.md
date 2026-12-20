@@ -145,7 +145,7 @@ metrics/last_run.json           search stats, stage timings, this run's counts
 
 **CLI** — the four stage functions above, usable independently or through `stacpipe run`.
 
-**GitHub Actions + GitHub Pages** — `.github/workflows/stacpipe.yml` is a manual `workflow_dispatch` job (no schedule, no cloud credentials). Each run checks out the repository and the `outputs` branch, runs `stacpipe run` into that worktree, and commits results back to `outputs`, so the ledger persists across runs. GitHub Pages serves the `outputs` branch root at `https://riishi-01.github.io/sentinel2-stac-pipeline/` (`catalog.json`, `stac/`, `ard/`). Trigger from **Actions → Run stacpipe pipeline → Run workflow**; optional inputs: `config`, `aoi`, `start`, `end`, `force`.
+**GitHub Actions + GitHub Pages** — `.github/workflows/stacpipe.yml` is a manual `workflow_dispatch` job (no schedule, no cloud credentials). Each run checks out the repository and the `outputs` branch, runs `stacpipe run` into that worktree, and commits results back to `outputs`, so the ledger persists across runs. GitHub Pages serves the `outputs` branch root at `https://riishi-01.github.io/sentinel2-stac-pipeline/` (landing page `index.html`, `catalog.json`, `stac/`, `ard/`). Trigger from **Actions → Run stacpipe pipeline → Run workflow**; optional inputs: `config`, `aoi`, `start`, `end`, `force`.
 
 **Airflow (local Docker)** — a lightweight Airflow 3.4.1 stack (`LocalExecutor`, `postgres:16-alpine`, no Redis/Celery/triggerer):
 

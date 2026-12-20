@@ -1,0 +1,448 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sentinel-2 STAC Ingestion &amp; Cloud-Masking Pipeline</title>
+  <meta name="description" content="QA-first Sentinel-2 L2A STAC catalog with cloud masks, produced by stacpipe on GitHub Actions.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #07100d;
+      --surface: #0d1a15;
+      --elevated: #12251e;
+      --text: #eef5f0;
+      --muted: #93a99e;
+      --faint: #5f746a;
+      --accent: #52d68a;
+      --amber: #f4c95d;
+      --line: rgba(238, 245, 240, 0.1);
+      --line-strong: rgba(238, 245, 240, 0.2);
+      --font-display: "Space Grotesk", sans-serif;
+      --font-mono: "JetBrains Mono", monospace;
+      --step-0: clamp(0.95rem, 0.2vw + 0.9rem, 1.05rem);
+      --step-1: clamp(1.15rem, 1vw + 0.9rem, 1.45rem);
+      --step-2: clamp(1.6rem, 2vw + 1rem, 2.3rem);
+      --step-3: clamp(2.4rem, 4.5vw + 0.8rem, 4.6rem);
+      --space-2: 0.5rem;
+      --space-3: 0.75rem;
+      --space-4: 1rem;
+      --space-6: 1.5rem;
+      --space-8: 2rem;
+      --space-12: 3rem;
+      --space-16: 4rem;
+      --space-24: 6rem;
+      --content: 1160px;
+    }
+
+    * { box-sizing: border-box; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      margin: 0;
+      background:
+        radial-gradient(circle at 82% 8%, rgba(82, 214, 138, 0.12), transparent 32rem),
+        var(--bg);
+      color: var(--text);
+      font-family: var(--font-display);
+      font-size: var(--step-0);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: inherit; }
+
+    .wrap {
+      width: min(calc(100% - 2 * var(--space-6)), var(--content));
+      margin-inline: auto;
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    header {
+      padding-top: var(--space-8);
+      border-bottom: 1px solid var(--line);
+    }
+
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: var(--space-4);
+      align-items: baseline;
+      padding-bottom: var(--space-12);
+    }
+
+    .brand {
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--accent);
+      text-decoration: none;
+    }
+
+    .topnav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-6);
+      font-size: 0.85rem;
+    }
+
+    .topnav a {
+      color: var(--muted);
+      text-decoration: none;
+      transition: color 180ms ease;
+    }
+
+    .topnav a:hover { color: var(--text); }
+
+    .hero { padding-bottom: var(--space-16); }
+
+    h1 {
+      margin: 0;
+      max-width: 18ch;
+      font-size: var(--step-3);
+      line-height: 1.02;
+      letter-spacing: -0.035em;
+      font-weight: 600;
+    }
+
+    .lede {
+      margin: var(--space-6) 0 0;
+      max-width: 62ch;
+      color: var(--muted);
+      font-size: var(--step-1);
+      line-height: 1.45;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-4);
+      margin-top: var(--space-8);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-2);
+      padding: 0.7rem 1rem;
+      border: 1px solid var(--line-strong);
+      color: var(--text);
+      text-decoration: none;
+      font-size: 0.9rem;
+      transition: border-color 180ms ease, background 180ms ease;
+    }
+
+    .btn:hover { border-color: var(--accent); }
+
+    .btn.primary {
+      border-color: var(--accent);
+      background: rgba(82, 214, 138, 0.12);
+    }
+
+    main { padding-block: var(--space-12) var(--space-24); }
+
+    section + section { margin-top: var(--space-16); }
+
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: var(--space-4);
+      align-items: baseline;
+      margin-bottom: var(--space-6);
+    }
+
+    h2 {
+      margin: 0;
+      font-size: var(--step-2);
+      line-height: 1.15;
+      letter-spacing: -0.025em;
+      font-weight: 600;
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      border-top: 1px solid var(--line);
+      border-bottom: 1px solid var(--line);
+    }
+
+    .stat {
+      padding: var(--space-6) var(--space-4) var(--space-6) 0;
+      border-right: 1px solid var(--line);
+    }
+
+    .stat:last-child { border-right: 0; }
+
+    .stat .label {
+      display: block;
+      margin-bottom: var(--space-2);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--faint);
+    }
+
+    .stat .value {
+      font-size: var(--step-2);
+      line-height: 1.1;
+      letter-spacing: -0.03em;
+    }
+
+    .stat .sub {
+      display: block;
+      margin-top: var(--space-2);
+      color: var(--muted);
+      font-size: 0.82rem;
+    }
+
+    .items { border-top: 1px solid var(--line); }
+
+    .item {
+      display: grid;
+      grid-template-columns: 130px minmax(0, 1fr) auto;
+      gap: var(--space-6);
+      align-items: center;
+      padding: var(--space-6) 0;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .item-date { font-family: var(--font-mono); color: var(--accent); font-size: 0.85rem; }
+
+    .item-id {
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+      word-break: break-word;
+      color: var(--text);
+    }
+
+    .item-meta {
+      margin-top: var(--space-2);
+      color: var(--muted);
+      font-size: 0.82rem;
+    }
+
+    .mask-badge {
+      display: inline-block;
+      margin-left: var(--space-2);
+      color: var(--amber);
+    }
+
+    .item-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-4);
+      font-size: 0.8rem;
+      font-family: var(--font-mono);
+    }
+
+    .item-links a {
+      color: var(--muted);
+      text-decoration: none;
+      border-bottom: 1px solid transparent;
+    }
+
+    .item-links a:hover { color: var(--text); border-color: var(--accent); }
+
+    .note {
+      margin-top: var(--space-6);
+      color: var(--faint);
+      font-size: 0.82rem;
+      max-width: 75ch;
+    }
+
+    pre {
+      margin: var(--space-4) 0 0;
+      padding: var(--space-4) var(--space-6);
+      background: var(--surface);
+      border-left: 2px solid var(--accent);
+      overflow-x: auto;
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      color: var(--text);
+    }
+
+    footer {
+      border-top: 1px solid var(--line);
+      padding-block: var(--space-8) var(--space-12);
+      color: var(--faint);
+      font-size: 0.82rem;
+    }
+
+    footer .wrap {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: var(--space-4);
+    }
+
+    footer a { color: var(--muted); text-decoration: none; }
+    footer a:hover { color: var(--text); }
+
+    @media (max-width: 860px) {
+      .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .stat:nth-child(2n) { border-right: 0; }
+      .stat:nth-child(-n + 2) { border-bottom: 1px solid var(--line); }
+      .item { grid-template-columns: 1fr; gap: var(--space-2); }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <div class="topbar">
+        <a class="brand" href="#top">stacpipe · Sentinel-2 L2A</a>
+        <nav class="topnav" aria-label="Primary">
+          <a href="#chips">Chips</a>
+          <a href="./catalog.json">catalog.json</a>
+          <a href="./collections/sentinel-2-l2a-chips/collection.json">collection</a>
+          <a href="https://github.com/Riishi-01/sentinel2-stac-pipeline">GitHub</a>
+        </nav>
+      </div>
+      <div class="hero" id="top">
+        <p class="mono">STAC 1.0 · COG · Cloud mask</p>
+        <h1>Sentinel-2 STAC Ingestion &amp; Cloud-Masking Pipeline</h1>
+        <p class="lede">
+          QA-first Sentinel-2 L2A chips discovered from Earth Search, gated by SCL, read only
+          for the AOI window, and published with pixel cloud masks, provenance, and metrics.
+        </p>
+        <div class="actions">
+          <a class="btn primary" href="./catalog.json">Open STAC catalog</a>
+          <a class="btn" href="./metrics/summary.json">Metrics summary</a>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section aria-labelledby="status-heading">
+      <div class="section-head">
+        <h2 id="status-heading">Pipeline summary</h2>
+        <span class="mono" id="generated">Loading…</span>
+      </div>
+      <div class="stats" id="stats" aria-live="polite">
+        <div class="stat"><span class="label">Runs</span><span class="value">—</span></div>
+        <div class="stat"><span class="label">Cached items</span><span class="value">—</span></div>
+        <div class="stat"><span class="label">Estimated read</span><span class="value">—</span></div>
+        <div class="stat"><span class="label">Saved ratio</span><span class="value">—</span></div>
+      </div>
+    </section>
+
+    <section aria-labelledby="chips-heading" id="chips">
+      <div class="section-head">
+        <h2 id="chips-heading">Published chips</h2>
+        <span class="mono" id="chip-count">Loading…</span>
+      </div>
+      <div class="items" id="items" aria-live="polite"></div>
+      <p class="note">
+        Each item has a lossless uint16 data COG and a uint8 mask COG (<code>1</code> valid,
+        <code>0</code> masked from SCL). Relative links in the STAC items resolve against this site.
+      </p>
+      <pre><code>data[:, mask == 0] = nodata  # apply the cloud mask downstream</code></pre>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span>Contains modified Copernicus Sentinel data · processed by stacpipe</span>
+      <span><a href="./catalog.json">catalog.json</a> · <a href="./metrics/last_run.json">last run</a></span>
+    </div>
+  </footer>
+
+  <script>
+    const fmtInt = (n) => new Intl.NumberFormat("en-US").format(n);
+    const fmtBytes = (n) => {
+      if (!Number.isFinite(n)) return "—";
+      if (n >= 1e9) return (n / 1e9).toFixed(2) + " GB";
+      if (n >= 1e6) return (n / 1e6).toFixed(1) + " MB";
+      if (n >= 1e3) return (n / 1e3).toFixed(1) + " KB";
+      return fmtInt(n) + " B";
+    };
+    const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const rel = (href, base) => new URL(href, base).href;
+
+    async function loadSummary() {
+      try {
+        const res = await fetch("./metrics/summary.json", { cache: "no-store" });
+        if (!res.ok) throw new Error(res.status);
+        const s = await res.json();
+        const b = s.bytes || {};
+        const statuses = s.statuses || {};
+        const cached = statuses.skipped_cached || 0;
+        document.getElementById("generated").textContent = `updated ${String(s.generated_utc || "").replace("T", " ").replace("Z", " UTC")}`;
+        document.getElementById("stats").innerHTML = `
+          <div class="stat"><span class="label">Runs</span><span class="value">${esc(s.runs ?? "—")}</span><span class="sub">${esc(s.rows ?? 0)} rows · ${esc(s.statuses ? Object.keys(s.statuses).length : 0)} statuses</span></div>
+          <div class="stat"><span class="label">Cached items</span><span class="value">${esc(cached)}</span><span class="sub">done ${esc(statuses.done ?? 0)} · skipped_cloud ${esc(statuses.skipped_cloud ?? 0)}</span></div>
+          <div class="stat"><span class="label">Estimated read</span><span class="value">${esc(fmtBytes(b.total_est))}</span><span class="sub">vs ${esc(fmtBytes(b.full_download_bytes))} full-scene</span></div>
+          <div class="stat"><span class="label">Saved ratio</span><span class="value">${esc(b.saved_ratio ?? "—")}</span><span class="sub">median ${esc(s.median_latency_s ?? "—")} s / item</span></div>`;
+      } catch (err) {
+        document.getElementById("generated").textContent = "metrics unavailable";
+      }
+    }
+
+    async function loadItems() {
+      const list = document.getElementById("items");
+      try {
+        const collectionUrl = new URL("./collections/sentinel-2-l2a-chips/collection.json", location.href).href;
+        const res = await fetch(collectionUrl, { cache: "no-store" });
+        if (!res.ok) throw new Error(res.status);
+        const collection = await res.json();
+        const links = (collection.links || []).filter((l) => l.rel === "item");
+        document.getElementById("chip-count").textContent = `${links.length} items`;
+        if (!links.length) {
+          list.innerHTML = `<p class="note">No chips published yet.</p>`;
+          return;
+        }
+        const items = await Promise.all(links.map(async (link) => {
+          const url = rel(link.href, collectionUrl);
+          const r = await fetch(url, { cache: "no-store" });
+          if (!r.ok) throw new Error(String(r.status));
+          return { url, item: await r.json() };
+        }));
+        items.sort((a, b) => String(b.item.properties.datetime).localeCompare(String(a.item.properties.datetime)));
+        list.innerHTML = items.map(({ url, item }) => {
+          const p = item.properties || {};
+          const assets = item.assets || {};
+          const date = String(p.datetime || "").slice(0, 10);
+          const dataHref = assets.data ? rel(assets.data.href, url) : "#";
+          const maskHref = assets.mask ? rel(assets.mask.href, url) : "#";
+          const masked = Number(p["stacpipe:masked_fraction"] || 0);
+          const shape = (p["proj:shape"] || []).join(" × ");
+          const maskBadge = masked > 0 ? `<span class="mask-badge">${esc((masked * 100).toFixed(2))}% masked</span>` : `<span class="mask-badge" style="color:var(--accent)">clear</span>`;
+          return `<article class="item">
+            <div class="item-date">${esc(date)}</div>
+            <div>
+              <div class="item-id">${esc(item.id)}</div>
+              <div class="item-meta">${esc(shape)} px · ${esc(p["stacpipe:source_item"] || "")}${maskBadge}</div>
+            </div>
+            <div class="item-links">
+              <a href="${esc(url)}">STAC</a>
+              <a href="${esc(dataHref)}">data COG</a>
+              <a href="${esc(maskHref)}">mask COG</a>
+            </div>
+          </article>`;
+        }).join("");
+      } catch (err) {
+        document.getElementById("chip-count").textContent = "unavailable";
+        list.innerHTML = `<p class="note">Could not load items: ${esc(err.message)}</p>`;
+      }
+    }
+
+    loadSummary();
+    loadItems();
+  </script>
+</body>
+</html>
