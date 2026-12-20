@@ -129,11 +129,14 @@ def t_build(**context) -> str:
     log.info("stage=build counts=%s stage_s=%s", _counts(built["rows"]), built["stage_s"])
     for row in built["rows"]:
         log.info(
-            "stage=build item=%s status=%s reason=%s scl_bytes=%s spectral_bytes=%s latency_s=%s notes=%s",
+            "stage=build item=%s status=%s reason=%s masked_fraction=%s scl_bytes=%s mask_bytes=%s "
+            "spectral_bytes=%s latency_s=%s notes=%s",
             row["source_item_id"],
             row["status"],
             row["reason"],
+            row["masked_fraction"],
             row["scl_preflight_bytes_est"],
+            row["mask_bytes_est"],
             row["spectral_bytes_est"],
             row["latency_s"],
             row["notes"],
@@ -156,10 +159,11 @@ def t_report(**context) -> str:
     log.info("stage=report counts=%s skip_percent=%s", summary["counts"], summary["skip_percent"])
     log.info(
         "stage=report before_after before_full_download_bytes=%s before_scene_uncompressed_bytes=%s "
-        "after_total_est_bytes=%s saved_ratio=%s median_latency_s=%s",
+        "after_total_est_bytes=%s after_mask_est_bytes=%s saved_ratio=%s median_latency_s=%s",
         summary["bytes"]["full_download_bytes"],
         summary["bytes"]["scene_uncompressed_bytes"],
         summary["bytes"]["total_est"],
+        summary["bytes"]["mask_est"],
         summary["bytes"]["saved_ratio"],
         summary["median_latency_s"],
     )

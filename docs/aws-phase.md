@@ -23,19 +23,22 @@ been run against AWS.
   the 250 MB Lambda limit (container fallback would then apply).
 - `deploy/deploy.py`: idempotent boto3 script — private bucket (public access blocked), IAM role with
   scoped S3 access + basic Lambda logs, arm64 function (python3.12, 1024 MB, 600 s), reserved
-  concurrency 1, Function URL with `AuthType=NONE`, prints the URL. Zips over 50 MB are uploaded to
-  S3 first (`_deploy/...`) because direct upload is capped at 50 MB.
-  Optional `--prefix` is used as the S3 output prefix.
+  concurrency 1, Function URL with `AuthType=NONE` plus the required public
+  `lambda:InvokeFunctionUrl` resource-policy statement, prints the URL. Zips over 50 MB are uploaded
+  to S3 first (`_deploy/...`) because direct upload is capped at 50 MB.
+  Optional `--prefix` is used as the S3 output prefix. Caller credentials also need
+  `iam:PassRole` and `lambda:AddPermission`.
 
 ## Verified locally
 
 | Check | Result |
 |---|---|
-| Unit suite (`uv run pytest`) | 115 passed (includes cloud mask, S3 backend, handler validation, max_items batching) |
+| Unit suite (`uv run pytest`) | 117 passed (includes cloud mask, S3 backend, handler validation, max_items batching, deploy helper paths) |
 | S3Backend with fake client | prefix mapping, exists/get/put/delete, paginated list (2 per page), missing → FileNotFoundError |
 | Handler tests | event validation, max_items bounds, env fallback for prefix and batch size, mode `lambda` |
 | max_items batching | run 1: 1 done, remaining 1; run 2: 1 done + 1 cached, remaining 0; run 3: 2 cached, remaining 0 |
-| `uv run python deploy/package.py` | zip **71.59 MB**, unzipped **202.04 MB** (4,616 files) — inside the 250 MB unzipped limit; zip > 50 MB so deploy uses the S3 code path |
+| `uv run python deploy/package.py` | zip **71.59 MB**, unzipped **202.04 MB** (4,617 files, includes `stacpipe/mask.py`) — inside the 250 MB unzipped limit; zip > 50 MB so deploy uses the S3 code path |
+| `deploy.py` helper tests (fake clients) | public Function URL `add_permission` (`lambda:InvokeFunctionUrl`, `NONE`), idempotent second deploy, update path omits create-only `Architectures` |
 
 Not verified: live AWS deploy/invoke, S3 network behavior, Function URL, reserved concurrency, IAM
 policy acceptance. Those need an AWS account and bucket name.

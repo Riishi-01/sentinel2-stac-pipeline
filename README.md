@@ -52,10 +52,10 @@ No GDAL CLI, xarray, pystac-client, or database. Storage sits behind `exists/get
 
 ```bash
 uv sync
-uv run pytest                      # 115 offline tests
+uv run pytest                      # 117 offline tests
 uv run pytest -m integration       # live Earth Search + sentinel-cogs (opt-in)
 
-# monsoon cloud stress run (partial clouds + heavy cloud skips)
+# one-off monsoon cloud stress config (opt-in; not used by the DAG or default runs)
 uv run stacpipe run --config config/cloud_stress.json --output-prefix out_stress
 
 # full pipeline on the prototype config
@@ -157,7 +157,7 @@ Two deterministic touchpoints, both using the existing Sentinel-2 SCL band (no M
 
 Default invalid classes: `{0, 1, 3, 8, 9, 10}` = no data, saturated/defective, cloud shadows, cloud medium/high probability, thin cirrus. **Class 2 (cast/topographic shadows, formerly "dark area pixels") and class 11 (snow/ice) stay valid**; both lists are configurable and gate + mask share the same setting. The item records `stacpipe:masked_fraction` and `stacpipe:scl_invalid_classes`, and the `mask` asset has `raster:bands` (`uint8`, nodata 0, 10 m). Gate estimate (40 m overview) and native mask fraction can differ slightly; both are recorded separately (`valid_fraction` and `masked_fraction`).
 
-**Monsoon stress run** — `config/cloud_stress.json`, Warangal South, 2024-06-21 → 2024-08-06, `valid_fraction_min` 0.70, CLI `out_stress/` and Airflow `airflow_out/run-stress/`:
+**Monsoon stress run (one-time, opt-in)** — `config/cloud_stress.json`, Warangal South, 2024-06-21 → 2024-08-06, `valid_fraction_min` 0.70, CLI `out_stress/` and Airflow `airflow_out/run-stress/`. It is a standalone config only; the DAG default stays `config/airflow_demo.json` and neither schedule nor normal runs use it:
 
 | Item | Gate valid fraction | Result | Native masked fraction | Spectral bytes | Notes |
 |---|---|---|---|---|---|
@@ -175,7 +175,7 @@ Default invalid classes: `{0, 1, 3, 8, 9, 10}` = no data, saturated/defective, c
 
 ## Tests
 
-`uv run pytest`: 115 offline tests, no network. `uv run pytest -m integration`: 2 live tests (pagination/ordering, full run + cached rerun).
+`uv run pytest`: 117 offline tests, no network. `uv run pytest -m integration`: 2 live tests (pagination/ordering, full run + cached rerun). Includes deploy helper tests for the public Function URL permission and create-vs-update Lambda config.
 
 | ID | Test |
 |---|---|
@@ -218,10 +218,11 @@ No AWS account or credentials were used; this phase is verified offline. Details
   summary including `remaining`. Cached items do not consume the batch budget, so repeating the
   invocation resumes through the ledger — no cursor or queue.
 - `deploy/package.py`: cross-builds the arm64 zip with `uv` (`manylinux_2_28_aarch64`, Python 3.12).
-  Measured: **71.59 MB zip, 202.04 MB unzipped** (limit 250 MB), so direct upload would exceed the
-  50 MB cap and `deploy.py` uploads the zip through S3 first.
+  Measured: **71.59 MB zip, 202.04 MB unzipped** (limit 250 MB; includes `mask.py`), so direct upload
+  would exceed the 50 MB cap and `deploy.py` uploads the zip through S3 first.
 - `deploy/deploy.py`: idempotent private-bucket + IAM role + arm64 Lambda (1024 MB, 600 s, reserved
-  concurrency 1) + public Function URL. Written and syntax-checked, not run against AWS.
+  concurrency 1) + public Function URL with its `lambda:InvokeFunctionUrl` policy statement. Helper
+  paths are unit-tested with fake clients; not run against AWS yet.
 
 ```bash
 uv run python deploy/package.py

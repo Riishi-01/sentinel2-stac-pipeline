@@ -100,11 +100,21 @@ def _function(lambda_client, args, role_arn: str, code: dict) -> str:
         existing = None
 
     if existing is None:
-        lambda_client.create_function(FunctionName=args.function, Code=code, Publish=False, **settings)
+        for attempt in range(6):
+            try:
+                lambda_client.create_function(FunctionName=args.function, Code=code, Publish=False, **settings)
+                break
+            except lambda_client.exceptions.InvalidParameterValueException as exc:
+                # IAM role propagation can lag immediately after role creation.
+                if "cannot be assumed" not in str(exc).lower() or attempt == 5:
+                    raise
+                time.sleep(5)
     else:
         lambda_client.update_function_code(FunctionName=args.function, Publish=False, **code)
         _wait_active(lambda_client, args.function)
-        lambda_client.update_function_configuration(FunctionName=args.function, **settings)
+        # Architectures is create-only and rejected by UpdateFunctionConfiguration.
+        config = {key: value for key, value in settings.items() if key != "Architectures"}
+        lambda_client.update_function_configuration(FunctionName=args.function, **config)
     _wait_active(lambda_client, args.function)
     lambda_client.put_function_concurrency(FunctionName=args.function, ReservedConcurrentExecutions=1)
     return lambda_client.get_function(FunctionName=args.function)["Configuration"]["FunctionArn"]
@@ -112,11 +122,23 @@ def _function(lambda_client, args, role_arn: str, code: dict) -> str:
 
 def _function_url(lambda_client, function_name: str) -> str:
     try:
-        return lambda_client.get_function_url_config(FunctionName=function_name)["FunctionUrl"]
+        url = lambda_client.get_function_url_config(FunctionName=function_name)["FunctionUrl"]
     except lambda_client.exceptions.ResourceNotFoundException:
-        return lambda_client.create_function_url_config(
+        url = lambda_client.create_function_url_config(
             FunctionName=function_name, AuthType="NONE", InvokeMode="BUFFERED"
         )["FunctionUrl"]
+    try:
+        # AuthType=NONE still needs a resource policy statement before the URL is callable.
+        lambda_client.add_permission(
+            FunctionName=function_name,
+            StatementId="FunctionURLAllowPublicAccess",
+            Action="lambda:InvokeFunctionUrl",
+            Principal="*",
+            FunctionUrlAuthType="NONE",
+        )
+    except lambda_client.exceptions.ResourceConflictException:
+        pass
+    return url
 
 
 def main(argv: list[str] | None = None) -> int:

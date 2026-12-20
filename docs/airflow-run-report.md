@@ -82,9 +82,10 @@ prefix so the summary contains only this run:
   5.67 s, build 34.08 s, report 0.003 s, counts 4 done + 1 cloud; cached rerun search 0.37 s,
   preflight 0.006 s, build 0.002 s, report 0.005 s with 5/5 `skipped_cached`.
 
-## Monsoon cloud stress run (Airflow + CLI)
+## Monsoon cloud stress run (Airflow + CLI, one-time opt-in)
 
-`config/cloud_stress.json` (Warangal South, 2024-06-21 → 2024-08-06, `valid_fraction_min` 0.70):
+`config/cloud_stress.json` is a standalone one-off config (not the DAG default and not used by regular
+runs). Warangal South, 2024-06-21 → 2024-08-06, `valid_fraction_min` 0.70:
 
 - Airflow (`airflow_out/run-stress/`, `run_id=airflow-cloud-stress`): success; tasks `t_search` 3.4 s,
   `t_preflight` 9.6 s, `t_build` 33.0 s, `t_report` 0.22 s; counts `done: 2, skipped_cloud: 8`.
