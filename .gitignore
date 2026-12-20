@@ -1,18 +1,30 @@
-.venv/
+# local planning notes (never published)
 /plan/
+
+# Python / tooling
+.venv/
 __pycache__/
 *.pyc
 .pytest_cache/
-out/
-.DS_Store
 *.egg-info/
+build/
 dist/
-out_live/
+
+# local run outputs
+out/
+out_*/
 *.err
+
+# Airflow local stack runtime
 airflow_out/
 airflow_runs/
 logs/
 plugins/
-.env
 config/airflow.cfg
-out_*/
+
+# environment files (ignored even when empty)
+.env
+.env.*
+
+# OS / editors
+.DS_Store
