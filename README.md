@@ -1,6 +1,6 @@
-# stacpipe
+# Sentinel-2 STAC Ingestion & Cloud-Masking Pipeline
 
-**QA-first, lineage-tracked STAC ingestion pipeline for Sentinel-2 L2A chips.**
+**`stacpipe` — QA-first, lineage-tracked STAC ingestion for Sentinel-2 L2A chips.**
 
 `stacpipe` discovers Sentinel-2 L2A scenes from Earth Search, screens them with a deterministic SCL cloud gate, reads only the requested AOI windows into analysis-ready COGs, and publishes STAC items, a static catalog, a ledger, and run metrics. No authentication, database, or cloud account is required.
 
@@ -8,12 +8,58 @@
 
 ```mermaid
 flowchart LR
-    ES[(Earth Search<br/>Sentinel-2 L2A)] -->|search| P[preflight<br/>contract · grid · SCL gate · cache]
-    P -->|ready| B[build<br/>windowed band reads + native SCL mask]
-    P -->|skipped_cloud / cached| R[report<br/>catalog · collection · metrics]
-    B --> O[data COG · mask COG · STAC item]
-    O --> L[(ledger)]
-    L --> R
+    subgraph SRC["Data Sources"]
+        direction TB
+        ES["Earth Search STAC API<br/>sentinel-2-l2a"]
+        COGS["Sentinel-2 L2A COGs<br/>red · green · blue · nir · SCL"]
+    end
+
+    subgraph RUN["Orchestration"]
+        direction TB
+        CLI["CLI<br/>stacpipe run"]
+        DAG["Airflow DAG · stac_pipeline<br/>search → preflight → build → report"]
+    end
+
+    subgraph CORE["stacpipe pipeline"]
+        direction LR
+        S["1 Search<br/>CQL2 · pagination · dedupe"]
+        P["2 Preflight<br/>contract · grid · SCL gate · cache"]
+        B["3 Build<br/>windowed reads · cloud mask"]
+        R["4 Report<br/>catalog · collection · metrics"]
+    end
+
+    subgraph OUT["Artifacts"]
+        direction TB
+        DATA["ard/{id}.tif<br/>uint16 data COG"]
+        MASK["ard/{id}_mask.tif<br/>uint8 cloud mask COG"]
+        ITEM["stac/{id}.json<br/>STAC 1.0.0 item"]
+        LEDGER[("_state/{lineage}.json<br/>ledger")]
+        CAT["catalog.json · collection.json<br/>metrics/summary.json"]
+    end
+
+    CLI --> S
+    DAG --> S
+    ES -->|STAC metadata| S
+    COGS -.->|SCL overview| P
+    COGS -.->|byte-range band + SCL windows| B
+    S --> P
+    P -->|ready| B
+    P -->|skipped_cloud / cached| R
+    B --> DATA
+    B --> MASK
+    B --> ITEM
+    B -->|written last| LEDGER
+    LEDGER -.->|cache lookup| P
+    R --> CAT
+
+    classDef source fill:#0f172a,stroke:#38bdf8,color:#e2e8f0,stroke-width:1.5px
+    classDef runner fill:#1e293b,stroke:#94a3b8,color:#f8fafc,stroke-width:1.2px
+    classDef stage fill:#052e16,stroke:#34d399,color:#ecfdf5,stroke-width:1.5px
+    classDef artifact fill:#422006,stroke:#fbbf24,color:#fffbeb,stroke-width:1.5px
+    class ES,COGS source
+    class CLI,DAG runner
+    class S,P,B,R stage
+    class DATA,MASK,ITEM,LEDGER,CAT artifact
 ```
 
 | Stage | Responsibility |
@@ -99,6 +145,8 @@ metrics/last_run.json           search stats, stage timings, this run's counts
 
 **CLI** — the four stage functions above, usable independently or through `stacpipe run`.
 
+**GitHub Actions + GitHub Pages** — `.github/workflows/stacpipe.yml` is a manual `workflow_dispatch` job (no schedule, no cloud credentials). Each run checks out the repository and the `outputs` branch, runs `stacpipe run` into that worktree, and commits results back to `outputs`, so the ledger persists across runs. GitHub Pages serves the `outputs` branch root at `https://riishi-01.github.io/sentinel2-stac-pipeline/` (`catalog.json`, `stac/`, `ard/`). Trigger from **Actions → Run stacpipe pipeline → Run workflow**; optional inputs: `config`, `aoi`, `start`, `end`, `force`.
+
 **Airflow (local Docker)** — a lightweight Airflow 3.4.1 stack (`LocalExecutor`, `postgres:16-alpine`, no Redis/Celery/triggerer):
 
 ```bash
@@ -146,5 +194,5 @@ Covered: contract and output validation, grid snapping and nesting, SCL gate and
 - Source: Earth Search v1 (`earth-search.aws.element84.com/v1`) and Sentinel-2 L2A COGs on AWS Open Data; public, no auth.
 - AOI is an envelope (bbox), not a polygon mask. Outputs stay in the source UTM grid; no reprojection.
 - The 40 m SCL overview gate can blur cloud edges slightly; the mask inherits SCL's own 20 m limits (blocky edges, thin clouds may be missed).
-- Outputs are local-directory only; the static catalog is designed to be published from a branch or object store.
+- The CLI writes to local directories only; the GitHub Actions workflow publishes outputs to the `outputs` branch for Pages.
 - Statuses: `done`, `skipped_cached`, `skipped_cloud`, `skipped_no_overlap`, `rejected_contract:{code}`, `failed_retryable`; only `done` and `skipped_cloud` are cached.

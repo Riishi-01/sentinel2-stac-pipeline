@@ -1,0 +1,129 @@
+name: Run stacpipe pipeline
+
+on:
+  workflow_dispatch:
+    inputs:
+      config:
+        description: "RunConfig path in the repository"
+        required: true
+        default: "config/airflow_demo.json"
+        type: string
+      aoi:
+        description: "Optional AOI override: minx,miny,maxx,maxy"
+        required: false
+        default: ""
+        type: string
+      start:
+        description: "Optional start date (YYYY-MM-DD)"
+        required: false
+        default: ""
+        type: string
+      end:
+        description: "Optional end date (YYYY-MM-DD)"
+        required: false
+        default: ""
+        type: string
+      force:
+        description: "Ignore cached ledger entries"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: stacpipe-outputs
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CONFIG: ${{ inputs.config }}
+      AOI: ${{ inputs.aoi }}
+      START: ${{ inputs.start }}
+      END: ${{ inputs.end }}
+      FORCE: ${{ inputs.force }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: Prepare outputs worktree
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          SITE="$RUNNER_TEMP/stacpipe-site"
+          echo "SITE=$SITE" >> "$GITHUB_ENV"
+          if git ls-remote --exit-code --heads origin outputs >/dev/null 2>&1; then
+            git fetch origin refs/heads/outputs:refs/remotes/origin/outputs
+            git worktree add "$SITE" -B outputs refs/remotes/origin/outputs
+          else
+            git worktree add --detach "$SITE"
+            (
+              cd "$SITE"
+              git checkout --orphan outputs
+              git rm -rf --quiet .
+              printf '' > .nojekyll
+              printf '*.tif binary\n*.tiff binary\n' > .gitattributes
+              git add .nojekyll .gitattributes
+              git commit -q -m "Initialize outputs branch"
+            )
+          fi
+          touch "$SITE/.nojekyll"
+
+      - name: Run pipeline
+        run: |
+          set -euo pipefail
+          args=(run --config "$CONFIG" --output-prefix "$SITE")
+          [[ -n "$AOI" ]] && args+=(--aoi "$AOI")
+          [[ -n "$START" ]] && args+=(--start "$START")
+          [[ -n "$END" ]] && args+=(--end "$END")
+          [[ "${FORCE,,}" == "true" ]] && args+=(--force)
+          uv run --frozen stacpipe "${args[@]}" | tee "$RUNNER_TEMP/result.json"
+
+      - name: Summarize run
+        run: |
+          uv run --frozen python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json, os
+
+          result = json.load(open(os.path.join(os.environ["RUNNER_TEMP"], "result.json")))
+          bytes_ = result["bytes"]
+          print("## stacpipe run `" + result["run_id"] + "`")
+          print()
+          print("| Field | Value |")
+          print("|---|---|")
+          print(f"| Counts | `{result['counts']}` |")
+          print(f"| Search | matched {result['search']['matched']}, collected {result['search']['collected']}, selected {result['search']['selected']}, deferred {result['search']['deferred']} |")
+          print(f"| Estimated read | {bytes_['total_est']:,} B (SCL {bytes_['scl_preflight_est']:,} + mask {bytes_['mask_est']:,} + spectral {bytes_['spectral_est']:,}) |")
+          print(f"| Full-scene baseline | {bytes_['full_download_bytes']:,} B compressed / {bytes_['scene_uncompressed_bytes']:,} B uncompressed |")
+          print(f"| Saved ratio | {bytes_['saved_ratio']} |")
+          print(f"| Stage times (s) | `{result['stage_latency_s']}` |")
+          print()
+          print("Outputs committed to the `outputs` branch; catalog published via GitHub Pages.")
+          PY
+
+      - name: Commit outputs
+        run: |
+          set -euo pipefail
+          cd "$SITE"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No output changes to commit."
+            exit 0
+          fi
+          git commit -q -m "Update outputs: run ${GITHUB_RUN_ID}"
+          git push origin HEAD:outputs
