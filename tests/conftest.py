@@ -8,6 +8,7 @@ from stacpipe.config import RunConfig
 from stacpipe.grid import chip_from_dict
 from stacpipe.io_cog import read_bands, write_cog
 from stacpipe.item import build_output_item
+from stacpipe.mask import read_mask
 from stacpipe.pipeline import stage_preflight
 from stacpipe.storage import LocalBackend
 from stacpipe.version import pipeline_version
@@ -64,11 +65,22 @@ def prepared_item(cfg, ready_record, tmp_path):
     chip = chip_from_dict(ready_record["chip"])
     read = read_bands(stub, chip, cfg)
     cog_meta = write_cog(tmp_path / "chip.tif", read["arrays"], chip.transform, chip.epsg)
+    mask_read = read_mask(stub, chip, cfg)
+    mask_meta = write_cog(
+        tmp_path / "mask.tif", mask_read["mask"][None, :, :], chip.transform, chip.epsg,
+        dtype="uint8", nodata=0,
+    )
     output_id = ready_record["output_item_id"]
-    item = build_output_item(stub, cfg, chip, cog_meta, output_id, pipeline_version())
+    item = build_output_item(
+        stub, cfg, chip, cog_meta, output_id, pipeline_version(),
+        mask_meta=mask_meta, masked_fraction=mask_read["masked_fraction"],
+    )
     expected = {
         "size": cog_meta["size"],
         "sha256": cog_meta["sha256"],
+        "mask_meta": mask_meta,
+        "mask": mask_read["mask"],
+        "masked_fraction": mask_read["masked_fraction"],
         "stub": stub,
         "chip": chip,
         "arrays": read["arrays"],

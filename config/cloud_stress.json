@@ -1,0 +1,9 @@
+{
+  "aoi": [79.54, 17.80, 79.60, 17.86],
+  "start": "2024-06-21",
+  "end": "2024-08-06",
+  "bands": ["red", "green", "blue", "nir"],
+  "valid_fraction_min": 0.7,
+  "max_chip_px": 1024,
+  "output_prefix": "out_stress"
+}

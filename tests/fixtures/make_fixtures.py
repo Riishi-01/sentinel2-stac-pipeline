@@ -66,7 +66,7 @@ def _write_scl(path: Path, values: np.ndarray) -> None:
 def _scl_clear() -> np.ndarray:
     data = np.full((SCL_SIZE, SCL_SIZE), 4, dtype=np.uint8)
     data[0:4, 0:4] = 0       # nodata, invalid
-    data[4:8, 0:4] = 2       # dark features, invalid by default
+    data[4:8, 0:4] = 2       # cast shadows, valid by default
     data[0:2, 4:8] = 11      # snow, valid by default
     return data
 

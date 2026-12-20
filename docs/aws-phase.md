@@ -31,7 +31,7 @@ been run against AWS.
 
 | Check | Result |
 |---|---|
-| Unit suite (`uv run pytest`) | 110 passed (98 previous + S3 backend, handler validation, max_items batching) |
+| Unit suite (`uv run pytest`) | 115 passed (includes cloud mask, S3 backend, handler validation, max_items batching) |
 | S3Backend with fake client | prefix mapping, exists/get/put/delete, paginated list (2 per page), missing → FileNotFoundError |
 | Handler tests | event validation, max_items bounds, env fallback for prefix and batch size, mode `lambda` |
 | max_items batching | run 1: 1 done, remaining 1; run 2: 1 done + 1 cached, remaining 0; run 3: 2 cached, remaining 0 |
@@ -44,7 +44,10 @@ policy acceptance. Those need an AWS account and bucket name.
 
 Use `config/airflow_demo.json` (Warangal South, single tile 44QLE, 5 candidates, 2024-12-18 →
 2025-01-07). Local and Airflow runs of it are recorded in the README Before/After table:
-4 `done` + 1 `skipped_cloud`, ≈14 MB estimated read vs 4.49 GB full-scene baseline, ≈41.6 s Airflow run.
+4 `done` + 1 `skipped_cloud`, ≈14.3 MB estimated read vs 4.49 GB full-scene baseline, ≈43.6 s Airflow
+run. Each `done` item now writes a data COG, a `uint8` mask COG, and a STAC item with a `mask` asset.
+Package artifact must be rebuilt before live deploy so `mask.py` is included (no new dependency; size
+change negligible).
 
 ## Planned invocation flow
 

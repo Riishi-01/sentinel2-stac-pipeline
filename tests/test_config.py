@@ -23,7 +23,7 @@ def test_defaults_and_normalized_dates(tmp_path):
     assert cfg.start == "2024-01-01T00:00:00Z"
     assert cfg.end == "2024-01-31T23:59:59Z"
     assert cfg.datetime_range == "2024-01-01T00:00:00Z/2024-01-31T23:59:59Z"
-    assert cfg.invalid_scl_classes == {0, 1, 2, 3, 8, 9, 10}
+    assert cfg.invalid_scl_classes == {0, 1, 3, 8, 9, 10}
     assert cfg.max_chip_px == 1024
 
 

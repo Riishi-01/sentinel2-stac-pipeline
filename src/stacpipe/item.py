@@ -66,6 +66,9 @@ def build_output_item(
     cog_meta: dict,
     output_id: str,
     pipeline_version: str,
+    *,
+    mask_meta: dict,
+    masked_fraction: float,
 ) -> dict:
     """Assemble the output STAC item that satisfies OC-1..OC-9."""
     properties = {
@@ -79,6 +82,8 @@ def build_output_item(
         "proj:transform": list(tuple(chip.transform)[:6]),
         "raster:bands": _raster_bands(stub, cfg),
         "processing:software": {"stacpipe": pipeline_version},
+        "stacpipe:masked_fraction": masked_fraction,
+        "stacpipe:scl_invalid_classes": sorted(cfg.invalid_scl_classes),
         "stacpipe:source_item": stub["id"],
         "stacpipe:source_collection": stub.get("collection"),
         "stacpipe:source_processing_baseline": stub.get("processing_baseline"),
@@ -107,6 +112,16 @@ def build_output_item(
         "file:size": cog_meta["size"],
         "file:checksum": "1220" + cog_meta["sha256"],
     }
+    mask_asset = {
+        "href": f"../ard/{output_id}_mask.tif",
+        "type": COG_MEDIA_TYPE,
+        "title": f"Cloud/shadow validity mask {output_id}",
+        "description": "uint8 mask at 10 m from native 20 m SCL (nearest): 1 = valid, 0 = masked (SCL class in stacpipe:scl_invalid_classes or outside scene).",
+        "roles": ["data"],
+        "file:size": mask_meta["size"],
+        "file:checksum": "1220" + mask_meta["sha256"],
+        "raster:bands": [{"data_type": "uint8", "nodata": 0, "spatial_resolution": 10}],
+    }
     return {
         "type": "Feature",
         "stac_version": STAC_VERSION,
@@ -117,5 +132,5 @@ def build_output_item(
         "bbox": chip.bbox,
         "properties": properties,
         "links": links,
-        "assets": {"data": asset},
+        "assets": {"data": asset, "mask": mask_asset},
     }

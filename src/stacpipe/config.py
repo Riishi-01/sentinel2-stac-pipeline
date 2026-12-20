@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 COLLECTION = "sentinel-2-l2a"
 ALLOWED_BANDS = ("red", "green", "blue", "nir")
-DEFAULT_INVALID_SCL_CLASSES = (0, 1, 2, 3, 8, 9, 10)
+DEFAULT_INVALID_SCL_CLASSES = (0, 1, 3, 8, 9, 10)
 SCL_CLASS_RANGE = range(0, 12)
 MAX_CHIP_PX_LIMIT = 4096
 PIXEL_SIZE_M = 10.0

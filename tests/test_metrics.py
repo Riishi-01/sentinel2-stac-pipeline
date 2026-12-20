@@ -23,8 +23,8 @@ def test_append_writes_header_once_and_round_trips(storage):
 
 
 def test_saved_ratio_uses_matched_uncompressed_units():
-    done = row("done", spectral_bytes=100, scl_bytes=10, scene_bytes=10000)
-    assert done["saved_ratio"] == round(1 - 110 / 10000, 6)
+    done = row("done", spectral_bytes=100, scl_bytes=10, mask_bytes=5, scene_bytes=10000)
+    assert done["saved_ratio"] == round(1 - 115 / 10000, 6)
     cached = row("skipped_cached", scene_bytes=10000)
     assert cached["saved_ratio"] == ""
     unknown = row("rejected_contract:missing_asset", scene_bytes=None)
@@ -33,17 +33,18 @@ def test_saved_ratio_uses_matched_uncompressed_units():
 
 def test_summary_excludes_cached_rows_from_bytes_and_latency():
     rows = [
-        row("done", run_id="r1", spectral_bytes=100, scl_bytes=10, scene_bytes=10000, full_download_bytes=5000, latency_s=2.0),
+        row("done", run_id="r1", spectral_bytes=100, scl_bytes=10, mask_bytes=5, scene_bytes=10000, full_download_bytes=5000, latency_s=2.0),
         row("skipped_cloud", run_id="r1", scl_bytes=20, scene_bytes=10000, full_download_bytes=5000, latency_s=4.0),
         row("skipped_cached", run_id="r2", scene_bytes=10000, full_download_bytes=5000, latency_s=0.0001),
     ]
     summary = metrics.summarize_rows(rows)
     assert summary["rows"] == 3 and summary["runs"] == 2
     assert summary["counts"] == {"done": 1, "skipped_cached": 1, "skipped_cloud": 1}
-    assert summary["bytes"]["total_est"] == 130
+    assert summary["bytes"]["mask_est"] == 5
+    assert summary["bytes"]["total_est"] == 135
     assert summary["bytes"]["scene_uncompressed_bytes"] == 20000
     assert summary["bytes"]["full_download_bytes"] == 10000
-    assert summary["bytes"]["saved_ratio"] == round(1 - 130 / 20000, 6)
+    assert summary["bytes"]["saved_ratio"] == round(1 - 135 / 20000, 6)
     assert summary["median_latency_s"] == 3.0
     assert summary["skip_percent"] == round(100 * 2 / 3, 3)
 

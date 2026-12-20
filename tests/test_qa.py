@@ -21,7 +21,7 @@ def test_overview_index_without_overviews_is_none(fixture_paths):
 def test_clear_scene_valid_fraction_and_bytes(cfg, make_stub):
     result = preflight_quality(make_stub(), FULL_SCENE_UTM, cfg)
     assert result["status"] == "ready"
-    assert result["valid_fraction"] == 0.96875  # (1024 - 16 nodata - 16 dark) / 1024
+    assert result["valid_fraction"] == 0.984375  # only the nodata block is invalid; class 2 is valid
     assert result["scl_window_px"] == [16, 16]  # 40 m overview window
     assert result["scl_preflight_bytes_est"] == 16 * 16 * 1  # SCL is uint8
     assert result["scl_overview_index"] == 0
@@ -34,9 +34,9 @@ def test_cloudy_scene_has_zero_valid_fraction(cfg, cloudy_stub):
 
 
 def test_configurable_invalid_classes_change_fraction(cfg, make_stub):
-    relaxed = cfg.model_copy(update={"invalid_scl_classes": {0, 1, 3, 8, 9, 10}})  # class 2 now valid
-    result = preflight_quality(make_stub(), FULL_SCENE_UTM, relaxed)
-    assert result["valid_fraction"] == 1 - 16 / 1024
+    strict = cfg.model_copy(update={"invalid_scl_classes": {0, 1, 2, 3, 8, 9, 10}})  # class 2 invalid again
+    result = preflight_quality(make_stub(), FULL_SCENE_UTM, strict)
+    assert result["valid_fraction"] == 0.96875
 
 
 def test_disjoint_bounds_skip_with_no_overlap(cfg, make_stub):

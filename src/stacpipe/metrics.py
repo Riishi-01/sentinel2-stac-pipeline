@@ -25,7 +25,9 @@ COLUMNS = [
     "status",
     "reason",
     "valid_fraction",
+    "masked_fraction",
     "scl_preflight_bytes_est",
+    "mask_bytes_est",
     "spectral_bytes_est",
     "scene_uncompressed_bytes",
     "full_download_bytes",
@@ -56,7 +58,9 @@ def make_row(
     lineage: str | None = None,
     reason: str | None = None,
     valid_fraction: float | None = None,
+    masked_fraction: float | None = None,
     scl_bytes: int = 0,
+    mask_bytes: int = 0,
     spectral_bytes: int = 0,
     scene_bytes: int | None = None,
     full_download_bytes: int | None = None,
@@ -65,7 +69,7 @@ def make_row(
 ) -> dict:
     ratio: float | str = ""
     if status != "skipped_cached" and scene_bytes:
-        ratio = round(1 - (scl_bytes + spectral_bytes) / scene_bytes, 6)
+        ratio = round(1 - (scl_bytes + mask_bytes + spectral_bytes) / scene_bytes, 6)
     return {
         "run_id": run_id,
         "ts_utc": ts_utc,
@@ -76,7 +80,9 @@ def make_row(
         "status": status,
         "reason": reason or "",
         "valid_fraction": "" if valid_fraction is None else valid_fraction,
+        "masked_fraction": "" if masked_fraction is None else masked_fraction,
         "scl_preflight_bytes_est": scl_bytes,
+        "mask_bytes_est": mask_bytes,
         "spectral_bytes_est": spectral_bytes,
         "scene_uncompressed_bytes": "" if scene_bytes is None else scene_bytes,
         "full_download_bytes": "" if full_download_bytes is None else full_download_bytes,
@@ -129,10 +135,11 @@ def summarize_rows(rows: list[dict]) -> dict:
 
     worked = [row for row in rows if row["status"] != "skipped_cached"]
     scl_total = int(sum(int(row["scl_preflight_bytes_est"] or 0) for row in worked))
+    mask_total = int(sum(int(row.get("mask_bytes_est") or 0) for row in worked))
     spectral_total = int(sum(int(row["spectral_bytes_est"] or 0) for row in worked))
     scene_total = int(sum(int(row["scene_uncompressed_bytes"] or 0) for row in worked))
     full_total = int(sum(int(row["full_download_bytes"] or 0) for row in worked))
-    total_est = scl_total + spectral_total
+    total_est = scl_total + mask_total + spectral_total
 
     latencies = [float(row["latency_s"]) for row in worked if row["latency_s"] not in ("", None)]
     skipped = sum(counts.get(status, 0) for status in ("skipped_cached", "skipped_cloud", "skipped_no_overlap"))
@@ -145,6 +152,7 @@ def summarize_rows(rows: list[dict]) -> dict:
         "statuses": dict(sorted(statuses.items())),
         "bytes": {
             "scl_preflight_est": scl_total,
+            "mask_est": mask_total,
             "spectral_est": spectral_total,
             "total_est": total_est,
             "scene_uncompressed_bytes": scene_total,

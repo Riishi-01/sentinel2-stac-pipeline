@@ -25,6 +25,7 @@ from stacpipe.grid import (
 )
 from stacpipe.io_cog import ReadContractError, read_bands, write_cog
 from stacpipe.item import build_output_item
+from stacpipe.mask import read_mask
 from stacpipe.retry import retry_call
 from stacpipe.state import (
     TERMINAL_STATUSES,
@@ -197,7 +198,9 @@ def _ledger_record(
     status: str,
     outputs: list[dict],
     valid_fraction: float | None,
+    masked_fraction: float | None,
     scl_bytes: int,
+    mask_bytes: int,
     spectral_bytes: int,
     scene_bytes: int | None,
     full_bytes: int | None,
@@ -214,10 +217,12 @@ def _ledger_record(
         "params_hash": params_hash(cfg),
         "status": status,
         "valid_fraction": valid_fraction,
+        "masked_fraction": masked_fraction,
         "created_utc": created_utc,
         "outputs": outputs,
         "bytes": {
             "scl_preflight_est": scl_bytes,
+            "mask_est": mask_bytes,
             "spectral_est": spectral_bytes,
             "scene_uncompressed_bytes": scene_bytes,
             "full_download_bytes": full_bytes,
@@ -302,8 +307,8 @@ def stage_build(
         if status == "skipped_cloud":
             latency = record.get("preflight_s", 0.0) + (time.perf_counter() - started)
             ledger = _ledger_record(
-                cfg, stub, lineage, "skipped_cloud", [], record.get("valid_fraction"),
-                scl_bytes, 0, scene_bytes, full_bytes, latency, ts,
+                cfg, stub, lineage, "skipped_cloud", [], record.get("valid_fraction"), None,
+                scl_bytes, 0, 0, scene_bytes, full_bytes, latency, ts,
             )
             ledger_put(storage, ledger)
             row = metrics.make_row(
@@ -338,6 +343,7 @@ def stage_build(
         output_id = record["output_item_id"]
         try:
             read = retry_call(lambda: read_bands(stub, chip, cfg), retry_on=RETRYABLE)
+            mask_read = retry_call(lambda: read_mask(stub, chip, cfg), retry_on=RETRYABLE)
         except ReadContractError as exc:
             row = metrics.make_row(
                 **common, output_item_id=output_id, status=f"rejected_contract:{exc.code}",
@@ -368,15 +374,28 @@ def stage_build(
             continue
 
         arrays = read["arrays"]
+        mask = mask_read["mask"]
+        mask_read_bytes = mask_read["bytes_read"]
         with tempfile.TemporaryDirectory(prefix="stacpipe-") as temp_dir:
             cog_path = Path(temp_dir) / "chip.tif"
+            mask_path = Path(temp_dir) / "mask.tif"
             cog_meta = write_cog(cog_path, arrays, chip.transform, chip.epsg)
+            mask_meta = write_cog(
+                mask_path, mask[None, :, :], chip.transform, chip.epsg, dtype="uint8", nodata=0
+            )
             cog_bytes = cog_path.read_bytes()
+            mask_file_bytes = mask_path.read_bytes()
 
-        item = build_output_item(stub, cfg, chip, cog_meta, output_id, pipeline_version())
+        item = build_output_item(
+            stub, cfg, chip, cog_meta, output_id, pipeline_version(),
+            mask_meta=mask_meta, masked_fraction=mask_read["masked_fraction"],
+        )
         expected = {
             "size": cog_meta["size"],
             "sha256": cog_meta["sha256"],
+            "mask_meta": mask_meta,
+            "mask": mask,
+            "masked_fraction": mask_read["masked_fraction"],
             "stub": stub,
             "chip": chip,
             "arrays": arrays,
@@ -401,18 +420,22 @@ def stage_build(
             continue
 
         cog_key = f"ard/{output_id}.tif"
+        mask_key = f"ard/{output_id}_mask.tif"
         item_key = f"stac/{output_id}.json"
         item_bytes = json.dumps(item, indent=2, sort_keys=True).encode("utf-8")
         storage.put(cog_key, cog_bytes)
+        storage.put(mask_key, mask_file_bytes)
         storage.put(item_key, item_bytes)
 
         outputs = [
             {"key": cog_key, "size": cog_meta["size"], "sha256": cog_meta["sha256"]},
+            {"key": mask_key, "size": mask_meta["size"], "sha256": mask_meta["sha256"]},
             {"key": item_key, "size": len(item_bytes), "sha256": sha256_hex(item_bytes)},
         ]
         ledger = _ledger_record(
             cfg, stub, lineage, "done", outputs, record.get("valid_fraction"),
-            scl_bytes, read["bytes_read"], scene_bytes, full_bytes, latency, ts,
+            mask_read["masked_fraction"], scl_bytes, mask_read_bytes, read["bytes_read"],
+            scene_bytes, full_bytes, latency, ts,
         )
         ledger["output_item_id"] = output_id
         ledger_put(storage, ledger)
@@ -421,7 +444,9 @@ def stage_build(
             **common,
             output_item_id=output_id,
             status="done",
+            masked_fraction=mask_read["masked_fraction"],
             scl_bytes=scl_bytes,
+            mask_bytes=mask_read_bytes,
             spectral_bytes=read["bytes_read"],
             scene_bytes=scene_bytes,
             full_download_bytes=full_bytes,
@@ -436,7 +461,7 @@ def stage_build(
                 "lineage_hash": lineage,
                 "status": "done",
                 "reason": None,
-                "outputs": [cog_key, item_key],
+                "outputs": [cog_key, mask_key, item_key],
                 "latency_s": row["latency_s"],
                 "notes": notes,
             }

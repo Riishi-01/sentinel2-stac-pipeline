@@ -1,11 +1,15 @@
 import json
 
+import numpy as np
 import pytest
+import rasterio
 
 from stacpipe import pipeline
 from stacpipe.config import RunConfig
+from stacpipe.grid import chip_from_dict
+from stacpipe.io_cog import read_bands
 from stacpipe.storage import LocalBackend
-from tests.fixtures.make_fixtures import AOI_BBOX
+from tests.fixtures.make_fixtures import AOI_BBOX, _write_scl
 
 
 def fake_search(stub):
@@ -67,6 +71,7 @@ def test_t2_rerun_is_fully_cached_with_no_asset_reads(cfg, make_stub, storage, m
     rows = pipeline.metrics.read_rows(storage)
     assert [row["status"] for row in rows] == ["done", "skipped_cached"]
     assert rows[1]["spectral_bytes_est"] == "0"
+    assert rows[1]["mask_bytes_est"] == "0"
     assert rows[1]["saved_ratio"] == ""
 
 
@@ -94,7 +99,7 @@ def test_t7_failure_before_ledger_put_leaves_item_reprocessable(cfg, make_stub, 
     with pytest.raises(RuntimeError):
         pipeline.stage_build(cfg, records, storage, run_id="r1")
     assert storage.list("_state/") == []
-    assert len(storage.list("ard/")) == 1
+    assert len(storage.list("ard/")) == 2
     assert len(storage.list("stac/")) == 1
 
     monkeypatch.undo()
@@ -119,6 +124,57 @@ def test_cache_self_heals_when_an_output_is_missing(cfg, make_stub, storage, mon
     second = pipeline.run(cfg, storage)
     assert second["counts"] == {"done": 1}  # rebuilt instead of trusting the stale ledger
     assert storage.exists(f"ard/{output_id}.tif")
+    assert storage.exists(f"ard/{output_id}_mask.tif")
+
+    storage.delete(f"ard/{output_id}_mask.tif")
+    third = pipeline.run(cfg, storage)
+    assert third["counts"] == {"done": 1}
+    assert storage.exists(f"ard/{output_id}_mask.tif")
+
+
+def test_partial_cloud_passes_gate_marks_mask_and_leaves_data_untouched(
+    cfg, make_stub, fixture_paths, storage, tmp_path
+):
+    with rasterio.open(fixture_paths["scl"]) as dataset:
+        classes = dataset.read(1)
+    classes = classes.copy()
+    classes[12:14, 8:10] = 9  # 2x2 SCL cloud pixels inside the AOI: 16 of 960 chip pixels
+    scl = tmp_path / "scl_partial.tif"
+    _write_scl(scl, classes)
+    stub = make_stub()
+    stub["assets"]["scl"]["href"] = str(scl)
+
+    records = pipeline.stage_preflight(cfg, [stub], storage)
+    assert records[0]["status"] == "ready"
+    assert 0.9 < records[0]["valid_fraction"] < 1.0
+    built = pipeline.stage_build(cfg, records, storage, run_id="r1")
+
+    output_id = records[0]["output_item_id"]
+    chip = chip_from_dict(records[0]["chip"])
+    row = built["rows"][0]
+    assert row["status"] == "done"
+    assert row["masked_fraction"] == round(16 / (chip.width * chip.height), 6)
+    assert row["mask_bytes_est"] == 16 * 18
+    assert row["spectral_bytes_est"] == 4 * chip.width * chip.height * 2
+
+    with rasterio.open(storage._path(f"ard/{output_id}_mask.tif")) as dataset:
+        assert dataset.count == 1 and dataset.dtypes == ("uint8",)
+        mask = dataset.read(1)
+        assert dataset.transform == chip.transform
+    expected_mask = np.ones((chip.height, chip.width), dtype=np.uint8)
+    expected_mask[5:9, 7:11] = 0
+    np.testing.assert_array_equal(mask, expected_mask)
+
+    with rasterio.open(storage._path(f"ard/{output_id}.tif")) as dataset:
+        np.testing.assert_array_equal(dataset.read(), read_bands(stub, chip, cfg)["arrays"])
+
+    item = json.loads(storage.get(f"stac/{output_id}.json"))
+    assert item["assets"]["mask"]["href"] == f"../ard/{output_id}_mask.tif"
+    assert item["properties"]["stacpipe:masked_fraction"] == round(16 / (chip.width * chip.height), 6)
+    ledger = json.loads(storage.get(ledger_files(storage)[0]))
+    assert {output["key"] for output in ledger["outputs"]} == {
+        f"ard/{output_id}.tif", f"ard/{output_id}_mask.tif", f"stac/{output_id}.json"
+    }
 
 
 def test_force_rebuilds_and_marks_notes(cfg, make_stub, storage, monkeypatch):
@@ -223,7 +279,7 @@ def test_full_run_writes_outputs_metrics_and_catalog(cfg, make_stub, storage, mo
         "metrics/last_run.json",
     ):
         assert storage.exists(key), key
-    assert len(storage.list("ard/")) == 1
+    assert len(storage.list("ard/")) == 2
     assert len(storage.list("stac/")) == 1
     assert len(storage.list("_state/")) == 1
     summary = json.loads(storage.get("metrics/summary.json"))

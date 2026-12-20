@@ -31,3 +31,11 @@ def test_output_item_structure(prepared_item):
     assert asset["file:checksum"].startswith("1220")
     assert len(asset["file:checksum"]) == 68
     assert "cloud-optimized" in asset["type"]
+
+    mask = item["assets"]["mask"]
+    assert mask["href"] == f"../ard/{item['id']}_mask.tif"
+    assert mask["roles"] == ["data"]
+    assert mask["file:checksum"].startswith("1220") and len(mask["file:checksum"]) == 68
+    assert mask["raster:bands"][0]["data_type"] == "uint8"
+    assert props["stacpipe:masked_fraction"] == 0.0
+    assert props["stacpipe:scl_invalid_classes"] == [0, 1, 3, 8, 9, 10]

@@ -12,10 +12,10 @@ LocalExecutor, `postgres:16-alpine`. API server on `http://localhost:8088`, logi
 - Dates 2024-12-18 → 2025-01-07 → 5 candidate items, all on tile 44QLE
 - Bands `red, green, blue, nir`; `valid_fraction_min` 0.8; output prefix `out` (mounted to host `airflow_out/`)
 
-Download volume actually fetched by the pipeline: **≈ 14 MB estimated** (SCL overview windows +
-spectral chip windows), **9.5 MB** of COGs on disk. The full-scene baseline for the same 5 scenes ×
-4 bands is 4.49 GB compressed (≈ 0.9 GB per scene); reducing the date range to a single day keeps
-even that baseline below 1 GB.
+Download volume actually fetched by the pipeline: **≈ 14.3 MB estimated** (SCL overview windows +
+native 20 m SCL mask windows + spectral chip windows), **9.6 MB** of COGs on disk (data + masks ≈ 16 KB).
+The full-scene baseline for the same 5 scenes × 4 bands is 4.49 GB compressed (≈ 0.9 GB per scene);
+reducing the date range to a single day keeps even that baseline below 1 GB.
 
 ## Stack layout
 
@@ -57,29 +57,43 @@ Per-item build latency on the first run: 7.6–10.3 s (cold start 15.0 s); the c
 `metrics/runs.csv` rows use `mode=airflow`; files are under `airflow_out/` (outputs, catalog, ledger,
 metrics) and `airflow_runs/<run_id>/{items,preflight,build,report}.json` (task handoff files).
 
-## Final clean demo run (README table source)
+## Final clean demo run with cloud mask (README table source)
 
-Triggered after all optimizations, with the demo config and a dedicated output prefix so the summary
-contains only this run:
+Triggered after the cloud-mask change (image rebuilt), with the demo config and a dedicated output
+prefix so the summary contains only this run:
 
 ```json
 {"config": "/opt/airflow/config/airflow_demo.json",
- "overrides": {"output_prefix": "out/run-demo"},
- "run_id": "airflow-demo-final"}
+ "overrides": {"output_prefix": "out/run-demo-mask"},
+ "run_id": "airflow-demo-mask"}
 ```
 
-- Result: DAG run success in **41.6 s**; tasks: `t_search` 1.22 s, `t_preflight` 5.36 s,
-  `t_build` 31.48 s, `t_report` 0.21 s.
-- Counts: `done: 4, skipped_cloud: 1` (2025-01-02 valid fraction 0.0577, zero spectral bytes).
-- Summary (`airflow_out/run-demo/metrics/summary.json`): 5 rows, 1 run, skip 20%,
-  `total_est = 13,899,720 B`, `scene_uncompressed_bytes = 4,822,416,000 B`,
-  `full_download_bytes = 4,487,397,167 B`, `saved_ratio = 0.997118`, median latency 7.98 s.
+- Result: DAG run success in **43.6 s**; tasks: `t_search` 1.00 s, `t_preflight` 5.80 s,
+  `t_build` 33.74 s, `t_report` 0.22 s. Cached rerun: **4.1 s** (0.63 / 0.21 / 0.15 / 0.16 s).
+- Counts: `done: 4, skipped_cloud: 1` (2025-01-02 valid fraction 0.0577, zero spectral/mask bytes).
+- Summary (`airflow_out/run-demo-mask/metrics/summary.json`): 5 rows (first run), skip 20%,
+  `total_est = 14,332,488 B` (`scl_preflight_est` 135,240 + `mask_est` 432,768 + `spectral_est`
+  13,764,480), `scene_uncompressed_bytes = 4,822,416,000 B`, `full_download_bytes = 4,487,397,167 B`,
+  `saved_ratio = 0.997028`, median latency 8.18 s.
 - All 4 output items re-validated on the host: stac-pydantic, resolving relative links, matching
-  file size and sha256 checksum, COG count 4 / uint16 / nodata 0 / shape equals `proj:shape`; all on
-  tile 44QLE; 9.5 MB of COGs.
-- Matching clean CLI run into `out_demo_cli/` (same config): first run search 0.45 s, preflight 5.44 s,
-  build 33.69 s, report 0.003 s, counts 4 done + 1 cloud; cached rerun search 0.40 s, preflight 0.006 s,
-  build 0.003 s, report 0.005 s with 5/5 `skipped_cached`.
+  file size and sha256 checksum for data and mask assets; data COG 4 × uint16 / nodata 0; mask COG
+  1 × uint8 / nodata 0; shapes equal `proj:shape`; 9.6 MB of COGs (masks ≈ 4 KB each).
+- Matching clean CLI run into `out_demo_mask/` (same config): first run search 0.83 s, preflight
+  5.67 s, build 34.08 s, report 0.003 s, counts 4 done + 1 cloud; cached rerun search 0.37 s,
+  preflight 0.006 s, build 0.002 s, report 0.005 s with 5/5 `skipped_cached`.
+
+## Monsoon cloud stress run (Airflow + CLI)
+
+`config/cloud_stress.json` (Warangal South, 2024-06-21 → 2024-08-06, `valid_fraction_min` 0.70):
+
+- Airflow (`airflow_out/run-stress/`, `run_id=airflow-cloud-stress`): success; tasks `t_search` 3.4 s,
+  `t_preflight` 9.6 s, `t_build` 33.0 s, `t_report` 0.22 s; counts `done: 2, skipped_cloud: 8`.
+- CLI (`out_stress/`): same counts in search 0.40 / preflight 9.81 / build 29.98 / report 0.003 s.
+- Partial-cloud items: 2024-06-26 valid 0.790188 → masked 0.209825 (90,254 px, mask 7.2 KB);
+  2024-08-05 valid 0.845719 → masked 0.153413 (65,989 px, mask 7.8 KB). 8 cloudy items skipped with
+  zero spectral/mask bytes. Masks verified pixel-exact against the source SCL; data COGs unchanged.
+- Estimated read 7,369,104 B vs 7.32 GB full-scene download, `saved_ratio` 0.999236. Cached reruns:
+  10/10 `skipped_cached`, no asset reads.
 
 ## Findings and changes made
 
@@ -110,7 +124,8 @@ contains only this run:
   thread-safety before relying on it. Sequential is simpler and well inside the Lambda 600 s limit
   for these chip sizes.
 - **One SCL open per item.** Preflight opens the SCL COG twice (base for overview discovery, then
-  the overview level) → ~0.8 s per item. A small metadata cache per href would save one open.
+  the overview level), and the mask reads the native SCL window in a third open for done items →
+  ~0.8 s per item. A small metadata cache per href would save one open.
 - **HEAD probes for full-download bytes.** Four sequential HEADs per non-cached item; minor cost,
   skipped on cached runs. Could be batched or parallelized if item volume grows.
 - **LocalExecutor memory ceiling.** Task execution shares the scheduler container's memory limit.

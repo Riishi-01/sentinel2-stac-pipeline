@@ -67,6 +67,26 @@ def test_t3_integer_mask_integrity(cfg, ready_record, tmp_path):
     assert "scl" not in cfg.bands
 
 
+def test_mask_cog_profile_round_trip(cfg, ready_record, tmp_path):
+    from stacpipe.grid import chip_from_dict
+    from stacpipe.mask import read_mask
+
+    chip = chip_from_dict(ready_record["chip"])
+    mask = read_mask(ready_record["item"], chip, cfg)["mask"]
+    path = tmp_path / "mask.tif"
+    meta = write_cog(path, mask[None, :, :], chip.transform, chip.epsg, dtype="uint8", nodata=0)
+    assert meta["size"] == path.stat().st_size
+    with rasterio.open(path) as dataset:
+        assert dataset.count == 1
+        assert dataset.dtypes == ("uint8",)
+        assert dataset.nodata == 0
+        assert dataset.transform == chip.transform
+        assert dataset.crs.to_epsg() == 32644
+        assert dataset.compression.name.lower() == "deflate"
+        assert dataset.overviews(1) == []
+        np.testing.assert_array_equal(dataset.read(1), mask)
+
+
 def test_blocksize_rule():
     assert blocksize_for(856, 519) == 512
     assert blocksize_for(511, 600) == 256

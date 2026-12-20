@@ -136,6 +136,28 @@ def _check_asset(item: dict, cfg: RunConfig, expected: dict) -> bool:
     return True
 
 
+def _check_mask_asset(item: dict, expected: dict) -> bool:
+    output_id = item.get("id")
+    asset = (item.get("assets") or {}).get("mask") or {}
+    try:
+        resolved = resolve_href(f"stac/{output_id}.json", asset.get("href", ""))
+    except ValueError:
+        return False
+    if resolved != f"ard/{output_id}_mask.tif":
+        return False
+    meta = expected.get("mask_meta") or {}
+    if asset.get("file:size") != meta.get("size"):
+        return False
+    if asset.get("file:checksum") != "1220" + str(meta.get("sha256")):
+        return False
+    if "data" not in (asset.get("roles") or []):
+        return False
+    bands = asset.get("raster:bands") or []
+    if len(bands) != 1 or bands[0].get("data_type") != "uint8" or bands[0].get("nodata") != 0:
+        return False
+    return True
+
+
 def _check_links(item: dict, stub: dict) -> bool:
     output_id = item.get("id")
     links = {}
@@ -174,6 +196,16 @@ def check_output(item: dict, cfg: RunConfig, expected: dict) -> list[str]:
         problems.append("bad_raster_bands")
     if not _check_asset(item, cfg, expected):
         problems.append("bad_asset")
+    if not _check_mask_asset(item, expected):
+        problems.append("bad_mask")
+    mask = expected.get("mask")
+    if mask is not None:
+        if mask.dtype != np.uint8 or mask.shape != (chip.height, chip.width):
+            problems.append("bad_mask")
+        elif not np.isin(mask, (0, 1)).all():
+            problems.append("bad_mask")
+        elif (item.get("properties") or {}).get("stacpipe:masked_fraction") != expected.get("masked_fraction"):
+            problems.append("bad_mask")
     if arrays.dtype != np.uint16 or arrays.shape[0] != len(cfg.bands):
         problems.append("bad_bands")
     if not (0 < chip.width <= cfg.max_chip_px and 0 < chip.height <= cfg.max_chip_px):

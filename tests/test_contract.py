@@ -85,6 +85,25 @@ def test_output_contract_failures(cfg, prepared_item):
     assert "bad_asset" in check_output(bad, cfg, expected)
 
     bad = copy.deepcopy(item)
+    bad["assets"]["mask"]["file:size"] += 1
+    assert "bad_mask" in check_output(bad, cfg, expected)
+
+    bad = copy.deepcopy(item)
+    bad["assets"]["mask"]["file:checksum"] = "1220" + "0" * 64
+    assert "bad_mask" in check_output(bad, cfg, expected)
+
+    bad = copy.deepcopy(item)
+    del bad["assets"]["mask"]
+    assert "bad_mask" in check_output(bad, cfg, expected)
+
+    bad = copy.deepcopy(item)
+    bad["properties"]["stacpipe:masked_fraction"] = 1.0
+    assert "bad_mask" in check_output(bad, cfg, expected)
+
+    bad_expected = dict(expected, mask=expected["mask"].astype("int32"))
+    assert "bad_mask" in check_output(item, cfg, bad_expected)
+
+    bad = copy.deepcopy(item)
     bad["links"] = [link for link in bad["links"] if link["rel"] != "derived_from"]
     assert "bad_links" in check_output(bad, cfg, expected)
 

@@ -12,6 +12,7 @@ from stacpipe.version import pipeline_version
 
 TERMINAL_STATUSES = ("done", "skipped_cloud")
 OUTPUT_PROFILE = {"dtype": "uint16", "compress": "DEFLATE", "predictor": 2, "blocksize": 512}
+MASK_PROFILE = {"dtype": "uint8", "nodata": 0, "compress": "DEFLATE", "predictor": 2, "blocksize": 512}
 
 
 def canonical_json(value) -> str:
@@ -35,6 +36,7 @@ def params_dict(cfg: RunConfig) -> dict:
         "invalid_scl_classes": sorted(cfg.invalid_scl_classes),
         "max_chip_px": cfg.max_chip_px,
         "profile": OUTPUT_PROFILE,
+        "mask_profile": MASK_PROFILE,
     }
 
 

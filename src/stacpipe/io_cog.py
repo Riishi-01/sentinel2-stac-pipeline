@@ -49,7 +49,15 @@ def blocksize_for(width: int, height: int) -> int:
     return BLOCK_LARGE if min(width, height) >= BLOCK_LARGE else BLOCK_SMALL
 
 
-def write_cog(path: str | Path, arrays: np.ndarray, transform, epsg: int) -> dict:
+def write_cog(
+    path: str | Path,
+    arrays: np.ndarray,
+    transform,
+    epsg: int,
+    *,
+    dtype: str = "uint16",
+    nodata: int | None = 0,
+) -> dict:
     """Write one tiled, compressed, overview-free COG to a local path; return size and sha256."""
     count, height, width = arrays.shape
     profile = {
@@ -57,10 +65,10 @@ def write_cog(path: str | Path, arrays: np.ndarray, transform, epsg: int) -> dic
         "height": height,
         "width": width,
         "count": count,
-        "dtype": "uint16",
+        "dtype": dtype,
         "crs": f"EPSG:{epsg}",
         "transform": transform,
-        "nodata": 0,
+        "nodata": nodata,
         "compress": "DEFLATE",
         "predictor": 2,
         "blocksize": blocksize_for(width, height),
