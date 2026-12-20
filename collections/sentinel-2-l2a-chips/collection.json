@@ -1,0 +1,66 @@
+{
+  "description": "Multi-band uint16 COG chips clipped to a configured AOI, with source scale/offset preserved.",
+  "extent": {
+    "spatial": {
+      "bbox": [
+        [
+          79.539477,
+          17.799536,
+          79.600528,
+          17.86052
+        ]
+      ]
+    },
+    "temporal": {
+      "interval": [
+        [
+          "2024-12-18T05:23:59.912000Z",
+          "2025-01-07T05:23:59.358000Z"
+        ]
+      ]
+    }
+  },
+  "id": "sentinel-2-l2a-chips",
+  "license": "proprietary",
+  "links": [
+    {
+      "href": "./collection.json",
+      "rel": "self",
+      "type": "application/json"
+    },
+    {
+      "href": "../../catalog.json",
+      "rel": "root",
+      "type": "application/json"
+    },
+    {
+      "href": "../../catalog.json",
+      "rel": "parent",
+      "type": "application/json"
+    },
+    {
+      "href": "../../stac/S2A_44QLE_20241223_0_L2A-65379fa8-628eac.json",
+      "rel": "item",
+      "type": "application/geo+json"
+    },
+    {
+      "href": "../../stac/S2B_44QLE_20241218_0_L2A-65379fa8-628eac.json",
+      "rel": "item",
+      "type": "application/geo+json"
+    },
+    {
+      "href": "../../stac/S2B_44QLE_20241228_0_L2A-65379fa8-628eac.json",
+      "rel": "item",
+      "type": "application/geo+json"
+    },
+    {
+      "href": "../../stac/S2B_44QLE_20250107_0_L2A-65379fa8-628eac.json",
+      "rel": "item",
+      "type": "application/geo+json"
+    }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "Sentinel-2 L2A ARD chips",
+  "type": "Collection"
+}

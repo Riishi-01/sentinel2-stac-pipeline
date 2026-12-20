@@ -1,0 +1,39 @@
+{
+  "build_info": {
+    "git_dirty": false,
+    "git_sha": "a4e0fe4",
+    "pipeline_version": "0.1.0"
+  },
+  "bytes": {
+    "full_download_bytes": 4487397167,
+    "mask_est": 432768,
+    "saved_ratio": 0.997028,
+    "scene_uncompressed_bytes": 4822416000,
+    "scl_preflight_est": 135240,
+    "spectral_est": 13764480,
+    "total_est": 14332488
+  },
+  "counts": {
+    "done": 4,
+    "skipped_cloud": 1
+  },
+  "exit_code": 0,
+  "mode": "cli",
+  "remaining": 0,
+  "run_id": "20261220T162059Z-479ea4",
+  "search": {
+    "collected": 5,
+    "deferred": 0,
+    "dropped_baseline_ids": [],
+    "matched": 5,
+    "pages": 1,
+    "selected": 5
+  },
+  "stage_latency_s": {
+    "build": 10.1538,
+    "preflight": 1.7517,
+    "report": 0.0016,
+    "search": 0.4031
+  },
+  "ts_utc": "2026-12-20T16:20:59Z"
+}

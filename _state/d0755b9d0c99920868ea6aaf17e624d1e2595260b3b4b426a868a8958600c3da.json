@@ -1,0 +1,22 @@
+{
+  "aoi_hash": "65379fa8857742f47ae19ca6ba322b7a92f7f9c13d4c753c8e69305b60dfce47",
+  "bytes": {
+    "full_download_bytes": 877618849,
+    "mask_est": 0,
+    "scene_uncompressed_bytes": 964483200,
+    "scl_preflight_est": 27048,
+    "spectral_est": 0
+  },
+  "created_utc": "2026-12-20T16:20:59Z",
+  "git_sha": "a4e0fe4",
+  "latency_s": 0.621381,
+  "lineage_hash": "d0755b9d0c99920868ea6aaf17e624d1e2595260b3b4b426a868a8958600c3da",
+  "masked_fraction": null,
+  "output_item_id": null,
+  "outputs": [],
+  "params_hash": "628eacba1a47f8d56796c929e7700aad21ac2bd0d321f4ed967dc73797fe05e8",
+  "pipeline_version": "0.1.0",
+  "source_item_id": "S2A_44QLE_20250102_0_L2A",
+  "status": "skipped_cloud",
+  "valid_fraction": 0.057749
+}

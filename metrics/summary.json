@@ -1,0 +1,25 @@
+{
+  "bytes": {
+    "full_download_bytes": 4487397167,
+    "mask_est": 432768,
+    "saved_ratio": 0.997028,
+    "scene_uncompressed_bytes": 4822416000,
+    "scl_preflight_est": 135240,
+    "spectral_est": 13764480,
+    "total_est": 14332488
+  },
+  "counts": {
+    "done": 4,
+    "skipped_cloud": 1
+  },
+  "generated_utc": "2026-12-20T16:21:11Z",
+  "median_latency_s": 2.676811,
+  "pipeline_version": "0.1.0",
+  "rows": 5,
+  "runs": 1,
+  "skip_percent": 20.0,
+  "statuses": {
+    "done": 4,
+    "skipped_cloud": 1
+  }
+}

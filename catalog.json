@@ -1,0 +1,24 @@
+{
+  "description": "QA-gated Sentinel-2 L2A analysis-ready chips produced by stacpipe.",
+  "id": "stacpipe-catalog",
+  "links": [
+    {
+      "href": "./catalog.json",
+      "rel": "self",
+      "type": "application/json"
+    },
+    {
+      "href": "./catalog.json",
+      "rel": "root",
+      "type": "application/json"
+    },
+    {
+      "href": "./collections/sentinel-2-l2a-chips/collection.json",
+      "rel": "child",
+      "type": "application/json"
+    }
+  ],
+  "stac_version": "1.0.0",
+  "title": "stacpipe ARD chips",
+  "type": "Catalog"
+}

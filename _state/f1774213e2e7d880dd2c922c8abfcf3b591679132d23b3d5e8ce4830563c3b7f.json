@@ -1,0 +1,38 @@
+{
+  "aoi_hash": "65379fa8857742f47ae19ca6ba322b7a92f7f9c13d4c753c8e69305b60dfce47",
+  "bytes": {
+    "full_download_bytes": 895155826,
+    "mask_est": 108192,
+    "scene_uncompressed_bytes": 964483200,
+    "scl_preflight_est": 27048,
+    "spectral_est": 3441120
+  },
+  "created_utc": "2026-12-20T16:20:59Z",
+  "git_sha": "a4e0fe4",
+  "latency_s": 2.676811,
+  "lineage_hash": "f1774213e2e7d880dd2c922c8abfcf3b591679132d23b3d5e8ce4830563c3b7f",
+  "masked_fraction": 0.0,
+  "output_item_id": "S2B_44QLE_20241228_0_L2A-65379fa8-628eac",
+  "outputs": [
+    {
+      "key": "ard/S2B_44QLE_20241228_0_L2A-65379fa8-628eac.tif",
+      "sha256": "ebd2a655e40142d15475e633cb4ea86b481d7d19102db903a5e9adeacae1f739",
+      "size": 2454205
+    },
+    {
+      "key": "ard/S2B_44QLE_20241228_0_L2A-65379fa8-628eac_mask.tif",
+      "sha256": "de8e414c32e3d54239a5fb8f55e2223293af5a26a440022a0e4fa53e89c46aa3",
+      "size": 3947
+    },
+    {
+      "key": "stac/S2B_44QLE_20241228_0_L2A-65379fa8-628eac.json",
+      "sha256": "3953facde10ecc223c8ac639eded7fbd0d0e0b13276148ffbbc6487c6c9451fb",
+      "size": 4523
+    }
+  ],
+  "params_hash": "628eacba1a47f8d56796c929e7700aad21ac2bd0d321f4ed967dc73797fe05e8",
+  "pipeline_version": "0.1.0",
+  "source_item_id": "S2B_44QLE_20241228_0_L2A",
+  "status": "done",
+  "valid_fraction": 1.0
+}
