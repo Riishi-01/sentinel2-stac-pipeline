@@ -7,8 +7,9 @@ search → preflight QA gate → windowed band read → uint16 COG + STAC item �
 - **Windowed, not full-scene:** byte-range reads fetch only the AOI window; full-scene download size comes from `HEAD content-length`.
 - **Idempotent:** a lineage hash (`source item + AOI + params + pipeline version`) keys a ledger written last; reruns skip cached work after a metadata-only search.
 
-> Status: local core is implemented and tested (CLI + local filesystem backend).
-> AWS deployment (S3 backend, Lambda handler, deploy script) and the Airflow DAG are next; see "Not built yet".
+> Status: local core is implemented and tested (CLI + local filesystem backend) and orchestrated by a
+> lightweight Airflow 3 Docker stack. AWS deployment (S3 backend, Lambda handler, deploy script) is next;
+> see "Not built yet".
 
 ## Architecture
 
@@ -43,14 +44,14 @@ Earth Search STAC API (sentinel-2-l2a, no auth)
 
 ## Stack
 
-Python 3.12 managed by `uv`; `rasterio` 1.5.2, `numpy` 2.5.5, `httpx` 0.29.0, `pydantic` 2.14.4, `stac-pydantic` 3.7.2, `pytest` 9.2.0 (optional `cloud` extra: `boto3` 1.45.5).
+Python 3.12 managed by `uv`; `rasterio` 1.5.2, `numpy` 2.5.5, `httpx` 0.28.1, `pydantic` 2.14.4, `stac-pydantic` 3.7.2, `pytest` 9.2.0 (optional `cloud` extra: `boto3` 1.45.5).
 No GDAL CLI, xarray, pystac-client, or database. Storage sits behind `exists/get/put/list/delete` so an S3 backend can slot in later.
 
 ## Run it
 
 ```bash
 uv sync
-uv run pytest                      # 97 offline tests
+uv run pytest                      # 98 offline tests
 uv run pytest -m integration       # live Earth Search + sentinel-cogs (opt-in)
 
 # full pipeline on the prototype config
@@ -91,6 +92,35 @@ metrics/last_run.json           search stats, stage timings, this run's counts
 `output_item_id = {source_item_id}-{aoi_hash[:8]}-{params_hash[:6]}`.
 Links are relative and resolved by the tests: collection → items `../../stac/{id}.json`, item → collection `../collections/sentinel-2-l2a-chips/collection.json`, item → asset `../ard/{id}.tif`.
 
+## Airflow (local Docker)
+
+A lightweight Airflow 3.4.1 stack runs the four stages sequentially on demand (`schedule=None`):
+`t_search → t_preflight → t_build → t_report`, with file handoff under `airflow_runs/<run_id>/` and
+XCom carrying the paths. Tasks are thin wrappers over the same `stacpipe` stage functions.
+
+- `docker/Dockerfile`: `apache/airflow:slim-3.4.1-python3.12` + `stacpipe` installed against Airflow constraints.
+- `docker-compose.yml`: LocalExecutor only — no Redis, no Celery worker, no triggerer; `postgres:16-alpine`,
+  one API server worker, per-service memory limits. Look at `dags/stac_pipeline_dag.py` after `docker compose up -d`.
+- UI/API: `http://localhost:8088` (`airflow` / `airflow`), DAG `stac_pipeline`.
+
+```bash
+docker compose build
+docker compose up -d          # postgres, init, apiserver, scheduler, dag-processor
+docker compose ps             # wait for healthy
+# trigger from the UI, or via the API (see docs/airflow-run-report.md for the curl snippet)
+```
+
+`dag_run.conf` can be a RunConfig object directly, or
+`{"config": "/opt/airflow/config/airflow_demo.json", "overrides": {"force": true}, "run_id": "demo-1"}`;
+with no conf the DAG uses `config/airflow_demo.json` (Warangal South, single tile 44QLE, 5 items,
+4 done + 1 cloudy skipped, ≈14 MB fetched). Outputs land in `airflow_out/` (mounted at `/opt/airflow/out`);
+stage logs go to `logs/` and `docker compose logs airflow-scheduler`.
+
+Measured on a 2 CPU / 4 GiB Colima VM: full run 50.5 s (build dominates at 38.4 s), identical cached
+rerun 5.1 s with zero asset reads, whole-stack peak ≈ 1.08 GiB. The test log, task timings, memory
+numbers, and the optimization notes (LocalExecutor parallelism 32 → 2, search early-stop, task retries)
+are in [`docs/airflow-run-report.md`](docs/airflow-run-report.md).
+
 ## Before / After (prototype run, 2026-12-20)
 
 Source: `out_live/metrics/summary.json` — Warangal AOI, 2024-12-27 → 2024-12-29, bands `red, green, blue, nir` (10 m), 2 items (tiles 44QLE and 44QLF), both processed.
@@ -109,7 +139,7 @@ These are **estimates**: byte reads are `rows × cols × dtype size` of the SCL 
 
 ## Tests
 
-`uv run pytest`: 97 offline tests, no network. `uv run pytest -m integration`: 2 live tests (pagination/ordering, full run + cached rerun).
+`uv run pytest`: 98 offline tests, no network. `uv run pytest -m integration`: 2 live tests (pagination/ordering, full run + cached rerun).
 
 | ID | Test |
 |---|---|
@@ -144,5 +174,4 @@ Also covered: config validation, storage, hashing, pagination, acquisition dedup
 ## Not built yet
 
 - **Cloud:** `S3Backend`, `lambda/handler.py`, aarch64 packaging, `deploy/deploy.py`, Function URL.
-- **Airflow:** `docker/Dockerfile`, `docker-compose.yml`, `dags/stac_pipeline_dag.py`.
-- Final Telangana demo AOI and a full-year run for the README table (prototype window shown above).
+- Final Telangana demo AOI and a full-year run for the README table (prototype and Airflow demo windows shown above).

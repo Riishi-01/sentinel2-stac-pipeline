@@ -100,6 +100,24 @@ def test_pagination_follows_next_token_and_dedupes(tmp_path):
     assert [item["id"] for item in result["items"]] == ["A", "B", "C"]
 
 
+def test_pagination_stops_once_matched_count_is_reached(tmp_path):
+    page = {
+        "context": {"matched": 2},
+        "features": [feature("A", "2024-01-01T00:00:00Z"), feature("B", "2024-01-02T00:00:00Z")],
+        "links": [{"rel": "next", "method": "POST", "href": SEARCH_URL, "body": {"next": "empty-tail"}}],
+    }
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return httpx.Response(200, json=page)
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    result = search_items(make_cfg(tmp_path), client=client)
+    assert len(calls) == 1  # no wasted request for the trailing empty page
+    assert result["collected"] == 2 and result["pages"] == 1
+
+
 def test_incomplete_search_raises(tmp_path):
     page = {
         "context": {"matched": 5},

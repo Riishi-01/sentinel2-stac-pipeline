@@ -1,0 +1,115 @@
+# Airflow local run — test report (2026-12-20)
+
+Environment: Colima VM (2 CPU, 4 GiB RAM, aarch64), Docker 29.5.2, Compose v5.1.3.
+Airflow 3.4.1 (`apache/airflow:slim-3.4.1-python3.12`) with `stacpipe` installed from source,
+LocalExecutor, `postgres:16-alpine`. API server on `http://localhost:8088`, login `airflow` / `airflow`.
+
+## Demo configuration
+
+`config/airflow_demo.json` — Warangal South, Telangana:
+
+- AOI `[79.54, 17.80, 79.60, 17.86]` → **one MGRS tile (44QLE)**, chip 670 × 642 px @ 10 m (EPSG:32644)
+- Dates 2024-12-18 → 2025-01-07 → 5 candidate items, all on tile 44QLE
+- Bands `red, green, blue, nir`; `valid_fraction_min` 0.8; output prefix `out` (mounted to host `airflow_out/`)
+
+Download volume actually fetched by the pipeline: **≈ 14 MB estimated** (SCL overview windows +
+spectral chip windows), **9.5 MB** of COGs on disk. The full-scene baseline for the same 5 scenes ×
+4 bands is 4.49 GB compressed (≈ 0.9 GB per scene); reducing the date range to a single day keeps
+even that baseline below 1 GB.
+
+## Stack layout
+
+| Service | Image | Memory limit | Typical / peak |
+|---|---|---|---|
+| postgres | postgres:16-alpine, `shared_buffers=64MB`, fsync off | 256 MB | 26–34 MB |
+| airflow-apiserver | `stacpipe-airflow:3.4.1` (`AIRFLOW__API__WORKERS=1`) | 640 MB | 216–278 MB |
+| airflow-scheduler | same (LocalExecutor, `PARALLELISM=2`) | 1024 MB | 349 MB idle, 532 MB peak |
+| airflow-dag-processor | same | 384 MB | 168–239 MB |
+| airflow-init | same, one-shot `db migrate` | 512 MB | exits 0 |
+
+No Redis, no Celery worker, no triggerer (the DAG has no deferrable operators).
+Total stack peak during a forced single-item rebuild: **≈ 1.08 GiB**.
+
+## Tests performed
+
+| # | Test | Result |
+|---|---|---|
+| 1 | `docker compose build`; import check in image | image 1.62 GB; stacpipe 0.1.0, rasterio 1.5.2, httpx 0.28.1 |
+| 2 | `docker compose up -d`; health + API token | all 4 services healthy, `/api/v2/monitor/health` → 200, token issued |
+| 3 | DAG parse (`airflow dags list`, `list-import-errors`) | `stac_pipeline` active, no import errors |
+| 4 | Trigger full run via REST API (`run_id=airflow-demo-1`) | success in **50.5 s**; counts `done: 4, skipped_cloud: 1` |
+| 5 | Validate run 1 outputs on host | 4 items pass stac-pydantic; links resolve; checksums/sizes match; COGs uint16 ×4, nodata 0, no overviews |
+| 6 | Trigger identical rerun (`run_id=airflow-demo-cached`) | success in **5.1 s**; 5/5 `skipped_cached`; zero asset reads |
+| 7 | Trigger direct RunConfig conf with `force=true` | success in **15.1 s**; 1 item `done`, note `forced` |
+| 8 | Measure memory, reduce parallelism 32 → 2, rerun force | scheduler container 939 MiB → 349 MiB idle, 532 MiB peak; run success |
+| 9 | Add task retries (`retries=2`, 30 s delay), rerun cached | success; 5/5 `skipped_cached` |
+
+Task durations from the API:
+
+| Run | t_search | t_preflight | t_build | t_report | DAG run |
+|---|---|---|---|---|---|
+| First run (5 items) | 2.97 s | 5.64 s | 38.41 s | 0.19 s | 50.52 s |
+| Cached rerun | 1.07 s | 0.15 s | 0.16 s | 0.18 s | 5.08 s |
+
+Per-item build latency on the first run: 7.6–10.3 s (cold start 15.0 s); the cloudy item
+(2025-01-02, valid fraction 0.058) was skipped after a 27 KB SCL overview read with zero spectral read.
+`metrics/runs.csv` rows use `mode=airflow`; files are under `airflow_out/` (outputs, catalog, ledger,
+metrics) and `airflow_runs/<run_id>/{items,preflight,build,report}.json` (task handoff files).
+
+## Findings and changes made
+
+1. **Applied — LocalExecutor parallelism.** Airflow's default `[core] parallelism=32` left many
+   pre-spawned worker processes in the scheduler container (939 MiB resident). Setting
+   `AIRFLOW__CORE__PARALLELISM=2` (the DAG is sequential, `max_active_runs=1`) cut idle scheduler
+   memory to 349 MiB and kept peak usage at 532 MiB. Fits comfortably in a 4 GiB VM.
+2. **Applied — search early stop.** Earth Search sometimes returns a `next` link after the last
+   item. `collect_features` now stops once `context.matched` items are collected. Search went from
+   2 HTTP pages / ≈1.5 s to 1 page / ≈0.4 s locally (1.07 s inside Airflow).
+3. **Applied — stack trimming.** LocalExecutor (no Redis/Celery), no triggerer, one API server
+   worker, `postgres:16-alpine` with small settings, per-service memory limits, slim Airflow image
+   with Airflow constraints. The slim image needs `psycopg[binary]` for Postgres; the simple auth
+   manager (default in Airflow 3) avoids the extra FAB provider and is configured with
+   `AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS=airflow:airflow`.
+4. **Applied — task retries.** `default_args={"retries": 2, "retry_delay": 30s}` at the DAG level.
+   Per-item network retries already live in `stacpipe.retry`; Airflow retries cover task-level
+   crashes, and the ledger makes a retried build safe (completed items are cached).
+5. **Applied — dependency alignment.** `httpx` pinned to `0.28.1` to match the Airflow 3.4.1
+   constraints; all other stacpipe pins already matched the Airflow constraints.
+
+## Recommended, not implemented (not needed at this scale)
+
+- **Band read parallelism.** Build is dominated by four sequential remote band reads (~2 s each).
+  A small `ThreadPoolExecutor` over bands would cut item latency; keep it opt-in and test GDAL
+  thread-safety before relying on it. Sequential is simpler and well inside the Lambda 600 s limit
+  for these chip sizes.
+- **One SCL open per item.** Preflight opens the SCL COG twice (base for overview discovery, then
+  the overview level) → ~0.8 s per item. A small metadata cache per href would save one open.
+- **HEAD probes for full-download bytes.** Four sequential HEADs per non-cached item; minor cost,
+  skipped on cached runs. Could be batched or parallelized if item volume grows.
+- **LocalExecutor memory ceiling.** Task execution shares the scheduler container's memory limit.
+  If chips or parallelism grow, raise `airflow-scheduler` `mem_limit` to 1.5 GiB (still far below
+  a Celery stack) rather than re-architecting.
+- **GDAL cache cap.** Setting `GDAL_CACHEMAX=64` (MB) would bound GDAL's block cache; current peak
+  (532 MiB) does not require it.
+
+## Reproduce
+
+```bash
+docker compose build
+docker compose up -d                      # starts postgres, init, apiserver, scheduler, dag-processor
+docker compose ps                         # wait for healthy services
+# UI: http://localhost:8088  (airflow / airflow) → trigger stac_pipeline manually
+# or via API:
+TOKEN=$(curl -s -X POST http://localhost:8088/auth/token \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"airflow","password":"airflow"}' | jq -r .access_token)
+curl -s -X POST http://localhost:8088/api/v2/dags/stac_pipeline/dagRuns \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d "{\"logical_date\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\",\"conf\":{\"config\":\"/opt/airflow/config/airflow_demo.json\",\"run_id\":\"airflow-demo\"}}"
+```
+
+DAG trigger `conf` accepts either a RunConfig-shaped object directly (e.g.
+`{"aoi": [...], "start": "...", "end": "...", "force": true}`) or
+`{"config": "/opt/airflow/config/airflow_demo.json", "overrides": {...}, "run_id": "..."}`.
+With no conf, `STACPIPE_CONFIG` (default `/opt/airflow/config/airflow_demo.json`) is used.
+Rebuild the image when `src/` changes; `dags/` and `config/` are bind-mounted.

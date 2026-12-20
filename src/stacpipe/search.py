@@ -104,6 +104,10 @@ def collect_features(cfg: RunConfig, client: httpx.Client) -> dict:
             if item_id and item_id not in features:
                 features[item_id] = feature
 
+        # Some servers keep returning a next link after the last item; stop once matched is satisfied.
+        if matched is not None and len(features) >= matched:
+            break
+
         link = _next_link(page)
         if link is None:
             break

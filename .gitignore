@@ -8,3 +8,10 @@ out/
 dist/
 out_live/
 *.err
+airflow_out/
+airflow_runs/
+logs/
+plugins/
+.env
+config/airflow.cfg
+out_*/
